@@ -1,0 +1,222 @@
+extends "res://game/ui/panel.gd"
+const CHART = preload("res://assets/chart.png")
+const Field = preload("res://game/simulation/field.gd")
+signal launch
+var page := "home"
+var options: Dictionary
+var intro := 0.0
+var fields := [Field.new(0), Field.new(1), Field.new(2)]
+
+
+func _ready() -> void:
+	mixer.score("cold_iron")
+	if intro > 0:
+		mixer.say("welcome")
+
+
+func _process(delta: float) -> void:
+	if intro > 0:
+		intro = maxf(0, intro - delta)
+		queue_redraw()
+
+
+func _draw() -> void:
+	regions.clear()
+	draw_texture_rect(CHART, Rect2(-intro * 24, -intro * 14, 1600 + intro * 48, 900 + intro * 28), false)
+	if page == "home":
+		for i in 3:
+			var x := 104 + i * 32
+			draw_colored_polygon(
+				PackedVector2Array(
+					[Vector2(x, 151), Vector2(x + 24, 151), Vector2(x + 12, 173), Vector2(x - 12, 173)]
+				),
+				ORANGE
+			)
+		label("WORLD", 88, 324, 193, TEXT, true)
+		label("ON EDGE", 88, 455, 193, TEXT, true)
+		for i in 3:
+			var y := 540 + i * 82
+			var id: String = ["setup", "settings", "exit"][i]
+			var r := Rect2(102, y, 399, 65)
+			var hot := r.has_point(pointer)
+			if i == 0 or hot:
+				draw_colored_polygon(
+					PackedVector2Array(
+						[
+							r.position,
+							r.position + Vector2(400, 0),
+							r.end - Vector2(22, 0),
+							r.position + Vector2(0, 65)
+						]
+					),
+					ORANGE.lightened(.15 if hot else 0.0) if i == 0 else PANEL
+				)
+				draw_polyline(
+					PackedVector2Array([Vector2(439, y + 25), Vector2(448, y + 33), Vector2(439, y + 41)]),
+					INK if i == 0 else TEXT,
+					3,
+					true
+				)
+			label(["SKIRMISH", "SETTINGS", "QUIT"][i], 125, y + 43, 31, INK if i == 0 else TEXT, true)
+			region(r, id)
+		label("01    /    COLD IRON", 125, 854, 17, DIM)
+	else:
+		draw_rect(Rect2(0, 0, 1600, 900), Color("081319cb"))
+		box(98, 86, 8, 52, ORANGE)
+		label("SKIRMISH" if page == "setup" else "SETTINGS", 130, 137, 68, TEXT, true)
+		button("home", "BACK", 1354, 88, 148, 50)
+		if page == "setup":
+			draw_setup()
+		else:
+			draw_settings()
+	if intro > 0:
+		draw_rect(Rect2(0, 0, 1600, 900), Color(0.025, .05, .065, minf(1, intro * .69)))
+
+
+func draw_settings() -> void:
+	box(100, 190, 644, 540, BG)
+	label("AUDIO MIX", 136, 249, 32, ORANGE, true)
+	sliders(136, 290, 572)
+	label("COLD IRON     /     PRESSURE", 136, 526, 25, TEXT, true)
+	label("Original industrial metal score", 136, 559, 23, DIM)
+	label("Radio voices     Cori and Bryce", 136, 614, 22)
+	button("sample", "TEST RADIO", 136, 643, 204, 48)
+	box(770, 190, 730, 540, BG)
+	label("CLASSIC CONTROLS", 810, 249, 32, ORANGE, true)
+	var y := 297
+	for row in [
+		"Left click     /     drag|Select, order or draw a box",
+		"Right click     /     drag|Cancel or pan",
+		"Q   W   E   R|Production tabs",
+		"D   /   S   /   G|Deploy, stop or guard",
+		"Ctrl + number|Assign group, number recalls",
+		"Ctrl + Shift + click|Attack move",
+		"H   /   Space|Home or latest alert",
+		"K   /   L|Repair or sell",
+		"Mouse wheel|Zoom at cursor",
+		"Esc    /    F11|Pause match or toggle fullscreen"
+	]:
+		label(row.get_slice("|", 0), 810, y, 22)
+		label(row.get_slice("|", 1), 1100, y, 22, DIM)
+		y += 43
+
+
+func draw_setup() -> void:
+	box(100, 183, 654, 642, BG)
+	var f: Field = fields[options.map]
+	label(C.MAPS[f.index][0].to_upper(), 144, 240, 37, TEXT, true)
+	button("left", "<", 584, 202, 54, 46)
+	button("right", ">", 651, 202, 54, 46)
+	var origin := Vector2(196, 270)
+	box(196, 270, 460, 460, Color.hex((C.MAPS[f.index][3] << 8) | 255).darkened(.28))
+	for y in 100:
+		for x in 100:
+			var terrain := f.at(Vector2i(x, y))
+			if terrain:
+				draw_rect(
+					Rect2(origin + Vector2(x, y) * 4.6, Vector2.ONE * 4.8),
+					[BG, Color("303e41"), Color("18516b"), DIM][terrain]
+				)
+	for p in f.landmarks:
+		var pt := origin + Vector2(p) * 4.6
+		var id: String = f.landmarks[p]
+		if id in ["rich", "ore"]:
+			draw_circle(pt, 10 if id == "rich" else 7, Color("f8c359"))
+		else:
+			draw_circle(pt, 13, TEXT)
+			label(id[0].to_upper(), pt.x - 6, pt.y + 7, 20, INK, true)
+	for i in 2:
+		var a := (
+			origin + Vector2(Field.START if (i == 0) != options.swap else Field.mirror(Field.START)) * 4.6
+		)
+		draw_circle(a, 21, INK)
+		draw_circle(a, 16, Color("5bb8fe") if i == 0 else RED)
+		label(str(i + 1), a.x - 5, a.y + 7, 21, INK, true)
+	region(Rect2(origin, Vector2.ONE * 460), "swap")
+	label(C.MAPS[f.index][2], 125, 773, 21, TEXT, false, 604, HORIZONTAL_ALIGNMENT_CENTER)
+	label(
+		"Click map to swap starts     /     Gold marks ore",
+		125,
+		803,
+		19,
+		DIM,
+		false,
+		604,
+		HORIZONTAL_ALIGNMENT_CENTER
+	)
+	box(780, 183, 720, 549, BG)
+	for i in 2:
+		var key := "enemy" if i else "player"
+		var row: Array = C.NATIONS[options[key]]
+		var y := 222 + i * 195
+		label(
+			("02    COMPUTER" if i else "01    YOU") + "     /     " + row[1].to_upper(),
+			817,
+			y,
+			21,
+			RED if i else Color("7acbff"),
+			true
+		)
+		label(row[0], 816, y + 53, 44, TEXT, true)
+		button(key + "-", "<", 1330, y + 9, 54, 46)
+		button(key + "+", ">", 1396, y + 9, 54, 46)
+		label(row[2], 817, y + 92, 25, ORANGE, true)
+		label(row[3], 817, y + 121, 21, DIM)
+		box(817, y + 147, 636, 1, LINE)
+	label("AI LEVEL", 817, 622, 21, DIM, true)
+	for i in 3:
+		button("level" + str(i), C.DIFFICULTY[i], 817 + i * 214, 644, 205, 50, i == options.level)
+	button("random", "RANDOMISE", 780, 752, 224, 73)
+	button("play", "START SKIRMISH   >", 1023, 752, 477, 73, true)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		pointer = event.position
+		if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			adjust(pointer)
+		queue_redraw()
+		return
+	var code := ""
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			code = "home"
+		if event.keycode == KEY_ENTER:
+			code = "play" if page == "setup" else "setup"
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		pointer = event.position
+		if adjust(pointer):
+			return
+		code = hit_test(pointer)
+	else:
+		return
+	if intro > .05:
+		intro = 0
+		queue_redraw()
+		return
+	if code:
+		mixer.sound("tap")
+	match code:
+		"exit":
+			get_parent().shutdown()
+		"setup", "home", "settings":
+			page = code
+		"sample":
+			mixer.say("welcome", 3)
+		"left", "right":
+			options.map = posmod(options.map + (1 if code == "right" else -1), 3)
+		"swap":
+			options.swap = not options.swap
+		"random":
+			options.map = randi() % 3
+			options.player = randi() % C.NATIONS.size()
+			options.enemy = randi() % C.NATIONS.size()
+		"play":
+			launch.emit()
+		_:
+			if code.begins_with("level"):
+				options.level = int(code.right(1))
+			elif code.ends_with("+") or code.ends_with("-"):
+				var key := code.left(-1)
+				options[key] = posmod(options[key] + (1 if code.ends_with("+") else -1), C.NATIONS.size())
+	queue_redraw()

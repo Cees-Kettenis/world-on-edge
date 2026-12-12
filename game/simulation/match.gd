@@ -1,0 +1,575 @@
+extends RefCounted
+## All player and AI orders enter here. No scene or rendering state is needed.
+const C = preload("res://game/catalog.gd")
+const Field = preload("res://game/simulation/field.gd")
+const E = preload("res://game/simulation/entity.gd")
+const Base = preload("res://game/simulation/base.gd")
+const Bot = preload("res://game/simulation/bot.gd")
+const HZ := 20
+signal message(sound: String, caption: String, point: Vector2)
+signal hit(from: Vector2, to: Vector2, destroyed: bool)
+var field: Field
+var players: Array[Base]
+var entities: Dictionary[int,E] = {}
+var bots := []
+var tick := 0
+var winner := -1
+var serial := 0
+var vision := [PackedByteArray(), PackedByteArray()]
+var known := [PackedByteArray(), PackedByteArray()]
+var last_alert := -500
+var traffic := {}
+var power_alert := [false, false]
+
+
+func _init(map: int, player: int, opponent: int, level: int, swap := false) -> void:
+	field = Field.new(map)
+	var a := Field.mirror(Field.START) if swap else Field.START
+	players = [Base.new(0, player, a), Base.new(1, opponent, Field.mirror(a))]
+	for p in field.landmarks:
+		add(field.landmarks[p], -1, p)
+	for side in 2:
+		vision[side].resize(10000)
+		known[side].resize(10000)
+		add("mcv", side, players[side].home)
+		players[side].refresh(entities.values())
+	if level >= 0:
+		bots.append(Bot.new(1, level))
+	update_vision()
+
+
+func notice(side: int, sound: String, caption: String, point := Vector2(-1, -1)) -> void:
+	if side == 0:
+		message.emit(sound, caption, point)
+
+
+func add(kind: String, side: int, cell: Vector2i) -> E:
+	serial += 1
+	var u := E.new(serial, kind, side, cell)
+	entities[u.id] = u
+	if not u.mobile and not u.deposit:
+		field.block(u.bounds, true)
+	return u
+
+
+func remove(u: E) -> void:
+	if not u.mobile and not u.deposit:
+		field.block(u.bounds, false)
+	for passenger in u.passengers:
+		entities.erase(passenger)
+	entities.erase(u.id)
+	if u.side >= 0:
+		players[u.side].refresh(entities.values())
+
+
+func find(side: int, kind: String) -> E:
+	for u: E in entities.values():
+		if u.kind == kind and u.side == side and u.hp > 0:
+			return u
+	return null
+
+
+func visible(side: int, p: Vector2i) -> bool:
+	return Field.BOUNDS.has_point(p) and vision[side][p.x + p.y * 100] > 0
+
+
+func update_vision() -> void:
+	for s in 2:
+		vision[s].fill(0)
+	var all := entities.values()
+	for u: E in all:
+		if u.side < 0 or u.aboard:
+			continue
+		var c := u.cell()
+		var r := int(u.sight)
+		var v: PackedByteArray = vision[u.side]
+		var k: PackedByteArray = known[u.side]
+		for y in range(maxi(c.y - r, 0), mini(c.y + r + 1, 100)):
+			var dx := int(sqrt(r * r - (y - c.y) * (y - c.y)))
+			for x in range(maxi(c.x - dx, 0), mini(c.x + dx + 1, 100)):
+				v[y * 100 + x] = 1
+				k[y * 100 + x] = 1
+	for u: E in all:
+		for s in 2:
+			if visible(s, u.cell()):
+				u.seen[s] = true
+
+
+func deploy(side: int) -> bool:
+	var u := find(side, "mcv")
+	if not u:
+		return false
+	var p := u.cell() - Vector2i.ONE
+	if not can_place(side, "hq", p):
+		return false
+	remove(u)
+	var hq := add("hq", side, p)
+	hq.hp *= u.hp / u.max_hp
+	players[side].home = hq.cell()
+	players[side].refresh(entities.values())
+	notice(side, "hq", "HQ online. Build a power plant.", hq.pos)
+	return true
+
+
+func can_place(side: int, kind: String, p: Vector2i, modular := false) -> bool:
+	var rect := Rect2i(p, C.SIZE[kind])
+	var reach := 10 if kind in ["post", "wall"] else 6
+	var nearby := kind == "hq"
+	for x in range(p.x, rect.end.x):
+		for y in range(p.y, rect.end.y):
+			var c := Vector2i(x, y)
+			if field.at(c) != Field.LAND or not field.is_clear(c) or not visible(side, c):
+				return false
+	for u: E in entities.values():
+		if u.aboard:
+			continue
+		if u.deposit and u.bounds.grow(1).intersects(rect):
+			return false
+		if (
+			u.mobile
+			and rect.has_point(u.cell())
+			and not (kind == "hq" and u.kind == "mcv" and u.side == side)
+		):
+			return false
+		if u.side != side:
+			continue
+		if modular:
+			if u.kind == "miner" and rect.grow(4).has_point(u.cell()):
+				nearby = true
+		elif not u.mobile and not u.free_build and not u.site and u.kind not in ["post", "wall"]:
+			if u.bounds.grow(reach + 1).intersects(rect):
+				nearby = true
+	return nearby
+
+
+func place(side: int, kind: String, p: Vector2i, modular := false) -> bool:
+	var b := players[side]
+	var tab := C.tab(kind)
+	if modular:
+		if kind != "refinery" or b.ability != "modular" or b.cooldown or not b.has("barracks"):
+			return false
+	elif tab < 0 or tab > 1 or b.ready(tab) != kind:
+		return false
+	if not can_place(side, kind, p, modular):
+		return false
+	var u := add(kind, side, p)
+	u.free_build = modular
+	if modular:
+		activate(b)
+	else:
+		b.queues[tab].pop_front()
+	b.refresh(entities.values())
+	if kind == "refinery" and not modular:
+		var miner := spawn(u, "miner")
+		if miner:
+			work(miner)
+		else:
+			u.action = "dispatch"
+	notice(side, "place", C.NAMES[kind] + " online", u.pos)
+	return true
+
+
+func spawn(source: E, kind: String) -> E:
+	var busy := {}
+	for u: E in entities.values():
+		if u.mobile and not u.aboard:
+			busy[u.cell()] = true
+	# Spread new units over connected cells. Never dispatch through a closed wall.
+	var door := Vector2i(source.cell().x, source.bounds.end.y)
+	var cell := Vector2i(-1, -1)
+	for radius in range(5):
+		var candidate := field.near(door, busy, radius)
+		if candidate.x < 0:
+			continue
+		if (
+			source.distance(Vector2(candidate)) <= 1.5
+			or (field.is_clear(door) and field.route(door, candidate).size() in range(1, 8))
+		):
+			cell = candidate
+			break
+		busy[candidate] = true
+	if cell.x < 0:
+		return null
+	var unit := add(kind, source.side, cell)
+	if source.rally.x >= 0:
+		order(unit, "move", source.rally)
+	return unit
+
+
+func produce(side: int, kind: String) -> bool:
+	var producer := find(side, C.REQUIRE[kind][0])
+	if not producer:
+		return false
+	var u := spawn(producer, kind)
+	if not u:
+		return false
+	if kind == "miner" and u.action == "idle":
+		work(u)
+	notice(side, "miner" if kind == "miner" else "unit", C.NAMES[kind] + " ready", u.pos)
+	return true
+
+
+func activate(b: Base) -> void:
+	b.cooldown = 120 * HZ
+	b.uses += 1
+	notice(b.side, "ability", C.NATIONS[b.nation][2] + " active")
+
+
+func ability(side: int) -> bool:
+	var b := players[side]
+	var hq := find(side, "hq")
+	if not hq or not b.has("barracks") or b.cooldown:
+		return false
+	match b.ability:
+		"works", "reserve":
+			var spawned: Array[E] = []
+			for i in 2 if b.ability == "works" else 3:
+				var unit := spawn(hq, "engineer" if b.ability == "works" else "infantry")
+				if not unit:
+					for extra in spawned:
+						remove(extra)
+					return false
+				spawned.append(unit)
+		"seam":
+			if b.bonus > 0:
+				return false
+			b.bonus = 3
+		"grid":
+			b.boost = HZ * 60
+		"shift":
+			if b.queues[3].is_empty():
+				return false
+			b.boost = HZ * 20
+		"service":
+			var helped := false
+			for unit: E in entities.values():
+				if unit.side == side and unit.kind in C.VEHICLES and unit.hp < unit.max_hp:
+					unit.hp = minf(unit.max_hp, unit.hp + unit.max_hp * .5)
+					helped = true
+			if not helped:
+				return false
+		_:
+			return false
+	activate(b)
+	return true
+
+
+func sell(side: int, u: E) -> bool:
+	if u.side != side or u.mobile or u.site or u.kind == "hq" or not entities.has(u.id):
+		return false
+	if not u.free_build:
+		players[side].cash += int(C.COST[u.kind] / 2)
+	remove(u)
+	return true
+
+
+func order(u: E, action: String, p: Vector2i, target := 0) -> void:
+	u.stop()
+	u.action = action
+	u.target = target
+	travel(u, p)
+
+
+func travel(u: E, p: Vector2i) -> void:
+	u.destination = p
+	u.cursor = 0
+	u.path_revision = field.revision
+	if u.kind == "drone":
+		u.route = PackedVector2Array([Vector2(p)])
+		return
+	var end := p
+	if not field.is_clear(end):
+		var best := INF
+		for y in range(-2, 3):
+			for x in range(-2, 3):
+				var cell := p + Vector2i(x, y)
+				var score := Vector2(cell).distance_to(u.pos) + Vector2(x, y).length() * 1.6
+				if score < best and field.is_clear(cell):
+					best = score
+					end = cell
+	u.route = field.route(u.cell(), end)
+	if u.route.size() > 1:
+		u.cursor = 1
+
+
+func send_group(ids: Array, p: Vector2i, action: String, target: E = null, append := false) -> void:
+	var used := {}
+	for id in ids:
+		var u: E = entities.get(id)
+		if not u or u.side != 0 or not u.mobile or u.aboard:
+			continue
+		var dest := field.near(p, used) if not target and u.kind != "drone" else p
+		if dest.x < 0:
+			continue
+		used[dest] = true
+		if append:
+			u.waypoints.append(dest)
+		elif action == "suppress" and C.DAMAGE.has(u.kind):
+			order(u, "suppress", p)
+		elif action == "force":
+			order(u, "force", dest)
+		elif action == "escort" and target and target.side == 0 and u != target:
+			order(u, "escort", p, target.id)
+		elif target and target.deposit and u.kind == "miner":
+			u.field_id = target.id
+			work(u)
+		elif target and target.site and target.side != 0 and u.kind == "engineer":
+			order(u, "capture", p, target.id)
+		elif target and target.side == 0 and target.kind == "refinery" and u.kind == "miner":
+			order(u, "unload", p, target.id)
+		elif target and target.side == 0 and target.kind == "carrier" and u.kind in C.ITEMS[2]:
+			order(u, "board", p, target.id)
+		elif target and target.side == 1 and not target.site and C.DAMAGE.has(u.kind) and action != "force":
+			order(u, "attack", p, target.id)
+		else:
+			order(u, action, dest)
+
+
+func unload(u: E) -> void:
+	for id in u.passengers.duplicate():
+		var exit := field.near(u.cell(), traffic, 3)
+		if exit.x < 0:
+			break
+		var passenger: E = entities[id]
+		passenger.aboard = 0
+		passenger.pos = Vector2(exit)
+		passenger.previous = passenger.pos
+		u.passengers.erase(id)
+		traffic[exit] = id
+
+
+func work(u: E) -> void:
+	var best := INF
+	var chosen: E
+	var mine := u.cargo == 0
+	for t: E in entities.values():
+		if mine:
+			if not t.deposit or t.cargo <= 0 or not t.seen[u.side]:
+				continue
+		elif t.kind != "refinery" or t.side != u.side:
+			continue
+		var d := t.distance(u.pos)
+		if mine and u.field_id == t.id:
+			d = -1.0
+		if d < best:
+			best = d
+			chosen = t
+	if chosen:
+		order(u, "mine" if mine else "unload", chosen.cell(), chosen.id)
+	else:
+		if u.action == "waiting":
+			return
+		u.stop()
+		u.action = "waiting"
+		notice(u.side, "", "Miner waiting for " + ("ore" if mine else "a refinery"), u.pos)
+
+
+func interact(u: E, t: E) -> void:
+	match u.action:
+		"mine":
+			if t.cargo <= 0:
+				u.field_id = 0
+				work(u)
+				return
+			u.timer += 1
+			if u.timer % 2 == 0:
+				var limit := 350 if t.kind == "rich" else 200
+				var amount := mini(5, mini(t.cargo, limit - u.cargo))
+				t.cargo -= amount
+				u.cargo += amount
+				if t.cargo == 0 or u.cargo >= limit:
+					work(u)
+		"unload":
+			if not u.cargo:
+				work(u)
+				return
+			var b := players[u.side]
+			var value := u.cargo
+			if b.bonus and value >= 200:
+				b.bonus -= 1
+				value += 200
+			b.cash += value
+			b.earned += value
+			u.cargo = 0
+			notice(u.side, "cash", "", t.pos)
+			work(u)
+		"capture":
+			if t.side == u.side:
+				u.stop()
+				return
+			u.timer += 1
+			if u.timer >= 4 * HZ:
+				var old := t.side
+				t.side = u.side
+				players[u.side].captured += 1
+				notice(old, "lost", "Site lost", t.pos)
+				notice(u.side, "capture", C.NAMES[t.kind] + " captured", t.pos)
+				u.hp = 0
+		"board":
+			if t.passengers.size() < 4:
+				t.passengers.append(u.id)
+				u.aboard = t.id
+				notice(u.side, "loaded", "Carrier loaded", t.pos)
+			u.stop()
+
+
+func fire(u: E, all: Array) -> bool:
+	if not C.DAMAGE.has(u.kind) or u.action == "force":
+		return false
+	var victim: E
+	var best: float = C.RANGE[u.kind]
+	var explicit: E = entities.get(u.target)
+	if u.action == "suppress":
+		var aim := Vector2(u.destination)
+		if u.pos.distance_to(aim) > best:
+			return false
+		if u.cooldown > 0:
+			return true
+		for t: E in all:
+			if t.side == 1 - u.side and t.hp > 0 and not t.site and not t.aboard and t.distance(aim) < .8:
+				victim = t
+				break
+		if not victim:
+			u.cooldown = 34 if u.kind == "armour" else 26
+			if visible(0, u.cell()):
+				hit.emit(u.pos, aim, false)
+			return true
+	elif (
+		u.action == "attack"
+		and explicit
+		and explicit.hp > 0
+		and visible(u.side, explicit.cell())
+		and explicit.distance(u.pos) <= best
+	):
+		victim = explicit
+	elif u.cooldown == 0 or u.action in ["advance", "attack"]:
+		for t: E in all:
+			if t.side != 1 - u.side or t.site or t.hp <= 0 or t.aboard or (t.kind == "wall" and victim):
+				continue
+			if t.pos.distance_squared_to(u.pos) > 100:
+				continue
+			var d := t.distance(u.pos)
+			if d <= best and visible(u.side, t.cell()):
+				victim = t
+				if t.kind != "wall":
+					best = d
+	if not victim:
+		return false
+	if u.cooldown == 0:
+		u.cooldown = 34 if u.kind == "armour" else 26
+		victim.hp -= C.DAMAGE[u.kind]
+		victim.last_hit = tick
+		victim.timer = 0
+		if victim.side == 0 and not victim.mobile and tick - last_alert > 120:
+			last_alert = tick
+			notice(
+				0, "critical" if victim.kind == "hq" else "warning", "Base under attack   [Space]", victim.pos
+			)
+		if visible(0, victim.cell()):
+			hit.emit(u.pos, victim.pos, victim.hp <= 0)
+		if victim.hp <= 0:
+			players[u.side].kills += 1
+	return u.action in ["advance", "attack", "suppress"]
+
+
+func move(u: E) -> void:
+	var t: E = entities.get(u.target)
+	if u.target and (not t or t.hp <= 0 or t.aboard):
+		if u.kind == "miner":
+			work(u)
+		else:
+			u.stop()
+		return
+	if t:
+		if u.action == "attack" and not visible(u.side, t.cell()):
+			u.target = 0
+			u.action = "advance"
+		elif t.distance(u.pos) <= (2.1 if u.action == "escort" else 1.55) and u.action != "attack":
+			interact(u, t)
+			return
+		elif t.mobile and tick % 10 == u.id % 10 and t.cell() != u.destination:
+			travel(u, t.cell())
+	if u.action == "waiting":
+		if tick % 40 == 0:
+			work(u)
+		return
+	if u.destination.x < 0:
+		return
+	if u.path_revision != field.revision:
+		travel(u, u.destination)
+	if u.cursor >= u.route.size():
+		if t and u.target:
+			if tick % 40 == u.id % 40:
+				travel(u, t.cell())
+		elif u.waypoints:
+			travel(u, u.waypoints.pop_front())
+		else:
+			u.stop()
+		return
+	var goal := u.route[u.cursor]
+	var next := u.pos.move_toward(goal, u.speed / HZ)
+	if next == goal:
+		u.cursor += 1
+	u.heading = (next - u.pos).angle()
+	u.pos = next
+
+
+func step() -> void:
+	if winner != -1:
+		return
+	tick += 1
+	if tick % 5 == 1:
+		update_vision()
+	for bot in bots:
+		bot.think(self)
+	var all := entities.values()
+	for b in players:
+		b.refresh(all)
+		var low := b.supply < b.demand
+		if low != power_alert[b.side]:
+			power_alert[b.side] = low
+			notice(b.side, "low" if low else "restored", "Low power" if low else "Grid restored")
+		b.advance(self)
+	traffic.clear()
+	for u: E in all:
+		u.previous = u.pos
+		if u.kind == "ore" and tick % 400 == 0:
+			u.cargo = mini(u.cargo + 200, 400)
+		if u.side < 0 or u.hp <= 0 or u.aboard:
+			continue
+		if u.repairing and tick % 4 == 0 and players[u.side].cash >= 2:
+			players[u.side].cash -= 2
+			u.hp = minf(u.hp + 8, u.max_hp)
+			u.repairing = u.hp < u.max_hp
+		if u.kind == "workshop" and tick % 20 == 0:
+			for v: E in all:
+				if (
+					v.side == u.side
+					and v.kind in C.VEHICLES
+					and v.pos.distance_to(u.pos) < 6
+					and tick - v.last_hit >= 100
+				):
+					v.hp = minf(v.max_hp, v.hp + .03 * v.max_hp)
+		if u.action == "dispatch" and tick % 20 == 0:
+			var miner := spawn(u, "miner")
+			if miner:
+				work(miner)
+				u.stop()
+		u.cooldown = maxi(0, u.cooldown - 1)
+		if not fire(u, all) and u.mobile:
+			move(u)
+		if u.mobile:
+			var other: E = entities.get(traffic.get(u.cell(), 0))
+			if other and u.kind != "drone" and other.kind != "drone" and u.pos.distance_to(other.pos) < .58:
+				var offset := u.pos - other.pos
+				var push := (offset.normalized() if offset.length() > .01 else Vector2.RIGHT) * .065
+				if field.is_clear(Vector2i((u.pos + push).round())):
+					u.pos += push
+				if field.is_clear(Vector2i((other.pos - push).round())):
+					other.pos -= push
+			traffic[u.cell()] = u.id
+	for u: E in all:
+		if u.hp <= 0:
+			if u.kind in ["hq", "mcv"]:
+				winner = 1 - u.side if winner == -1 else 2
+			remove(u)

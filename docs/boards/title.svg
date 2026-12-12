@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="810" viewBox="0 0 1440 810" font-family="Liberation Sans, Arial, sans-serif">
+  <title>World on Edge main menu study</title>
+  <defs>
+    <pattern id="grid" width="88" height="88" patternUnits="userSpaceOnUse">
+      <path d="M0 88V0H88" fill="none" stroke="#a4cabe" opacity=".26"/>
+      <path d="M0 6V0H6 M82 0H88V6 M0 82V88H6 M82 88H88V82" fill="none" stroke="#cdeddb" opacity=".45"/>
+    </pattern>
+    <linearGradient id="shade">
+      <stop stop-color="#0b151a"/><stop offset=".31" stop-color="#0b151a" stop-opacity=".95"/><stop offset=".75" stop-color="#0b151a" stop-opacity=".05"/>
+    </linearGradient>
+    <path id="coast" d="M440 -42H1280L1210 30 1198 65 1170 80 1166 120 1104 140 1093 176 1024 220 1002 266 966 280 952 304 988 324 964 366 923 358 910 374 860 355 836 389 778 405 767 426 792 465 840 483 846 522 820 566 856 600 910 607 926 649 910 677 974 719 964 741 1046 820H412Z"/>
+    <path id="bank" d="M1490 150L1430 176 1417 230 1360 238 1340 300 1290 335 1272 372 1230 386 1208 443 1146 432 1104 471 1060 468 1028 516 1078 556 1120 554 1164 612 1136 660 1194 690 1210 738 1270 772 1302 830H1500Z"/>
+    <g id="hill" stroke="#98aca0" stroke-width="1.4" fill="none">
+      <path id="ring" d="M-171 -10Q-177 -56 -103 -77C-55 -102 -48 -80 -10 -89S33 -145 100 -116S145 -62 183 -12S135 14 133 58S56 128 11 107S-56 69 -89 60S-172 40 -171 -10Z"/>
+      <use xlink:href="#ring" transform="scale(.89)"/><use xlink:href="#ring" transform="scale(.79)"/><use xlink:href="#ring" transform="scale(.69)"/><use xlink:href="#ring" transform="scale(.59)"/><use xlink:href="#ring" transform="scale(.48)"/><use xlink:href="#ring" transform="scale(.38)"/><use xlink:href="#ring" transform="scale(.29)"/><use xlink:href="#ring" transform="scale(.2)"/>
+    </g>
+    <g id="pier" fill="#496059" stroke="#a6baaa" stroke-width="1">
+      <path d="M0 0H92V24H36V48H108V74H38V95H83V112H0Z"/>
+      <path d="M8 6H83M8 12H83M8 18H83M8 57H96M8 65H96M8 104H75" stroke-width="3" stroke-dasharray="16 3"/>
+    </g>
+    <g id="point" fill="#ff7745"><circle r="8"/><circle r="15" fill="none" stroke="#ff7745" stroke-width="2"/></g>
+  </defs>
+  <path fill="#132831" d="M0 0H1440V810H0Z"/>
+  <g fill="none" stroke="#42636b" stroke-width="1" opacity=".7">
+    <use xlink:href="#coast" x="24"/><use xlink:href="#coast" x="48"/><use xlink:href="#bank" x="-24"/><use xlink:href="#bank" x="-48"/>
+  </g>
+  <g fill="#344942" stroke="#98ac9e" stroke-width="2"><use xlink:href="#coast"/><use xlink:href="#bank"/></g>
+  <g opacity=".54">
+    <use xlink:href="#hill" transform="translate(838 88) rotate(-28) scale(1.6 1.24)"/>
+    <use xlink:href="#hill" transform="translate(620 590) rotate(60) scale(1.76 1.3)"/>
+    <use xlink:href="#hill" transform="translate(1418 516) rotate(-36) scale(1.32 1.1)"/>
+  </g>
+  <use xlink:href="#pier" transform="translate(918 347) rotate(27)"/>
+  <use xlink:href="#pier" transform="translate(1151 470) rotate(207)"/>
+  <g stroke="#bebda4" fill="none" opacity=".74">
+    <path stroke-width="5" d="M1120 -10L948 152 914 240 836 297 784 300 637 400 442 445M836 297L890 375 985 424 1125 495 1284 402 1444 247M1125 495L1215 576 1308 626 1354 840"/>
+    <path stroke-width="2" d="M514 260L822 260 962 134M644 561L736 490 770 344 868 344M1275 270L1420 522 1320 573 1232 553 1196 488 1304 330M990 0L960 93 824 216 812 292M737 800L751 680 710 492 732 398 650 209 633 88"/>
+  </g>
+  <path fill="url(#grid)" d="M0 0H1440V810H0Z"/>
+  <g fill="none" stroke="#f78151">
+    <circle cx="1034" cy="448" r="186" stroke-dasharray="3 9" stroke-width="2"/>
+    <circle cx="1034" cy="448" r="138" opacity=".56"/>
+    <path d="M1468 18L1309 91 1220 220 1034 448 882 561 764 840" stroke-width="3" stroke-dasharray="10 8"/>
+    <path d="M1000 434V414H1020M1048 414H1068V434M1068 462V482H1048M1020 482H1000V462" stroke-width="3"/>
+  </g>
+  <use xlink:href="#point" x="1034" y="448"/><use xlink:href="#point" x="1220" y="220"/><use xlink:href="#point" x="882" y="561"/>
+  <path fill="url(#shade)" d="M0 0H1440V810H0Z"/>
+  <g font-family="Liberation Mono, monospace" fill="#d4e2dc" font-size="17" letter-spacing="2">
+    <text x="1247" y="225">NORTH PIER</text>
+    <text x="1065" y="738" transform="rotate(-64 1065 738)" opacity=".68" letter-spacing="7">KESTREL SOUND</text>
+    <path d="M1067 480L1120 536H1290" stroke="#ff7745" fill="none" stroke-width="2"/>
+    <rect x="1118" y="535" width="174" height="36" fill="#0b171b"/>
+    <text x="1130" y="559">PORT KESTREL</text>
+  </g>
+  <g transform="translate(90 153)">
+    <path d="M0 0H64L54 18H-10Z M74 0H98L88 18H64Z" fill="#ff7745" transform="translate(10)"/>
+    <g font-weight="bold" fill="#f6f3e9" font-size="132" letter-spacing="-6">
+      <text x="-5" y="145">WORLD</text>
+      <text x="-5" y="258">ON EDGE</text>
+    </g>
+    <path d="M0 337H360L340 399H0Z" fill="#ff7745"/>
+    <path d="M304 368H326M316 358L326 368 316 378" stroke="#122128" stroke-width="3" fill="none"/>
+    <g font-size="26" font-weight="bold" letter-spacing="2">
+      <text x="23" y="377" fill="#101b20">SKIRMISH</text>
+      <text x="23" y="459" fill="#c5d0cd">SETTINGS</text>
+      <text x="23" y="528" fill="#c5d0cd">QUIT</text>
+    </g>
+  </g>
+</svg>

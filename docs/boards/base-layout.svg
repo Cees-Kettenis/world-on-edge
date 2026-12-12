@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1040" height="688" viewBox="0 0 1040 688" font-family="Liberation Sans,Arial,sans-serif">
+  <title>Twenty by twenty starting area within a hundred by hundred map</title>
+  <desc>Seven compact buildings, two openings, four defence posts and three open plots. A miner uses the north exit while troops leave to the east.</desc>
+  <defs>
+    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <rect width="30" height="30" fill="#213635" stroke="#40534e" stroke-width="1"/>
+    </pattern>
+    <pattern id="wall" width="30" height="30" patternUnits="userSpaceOnUse">
+      <rect x="1" y="1" width="28" height="28" rx="2" fill="#71817f"/>
+      <path d="M4 6H26" stroke="#a0afaa" stroke-width="3"/>
+    </pattern>
+    <g id="post">
+      <rect x="1" y="1" width="28" height="28" rx="2" fill="#ff925f"/>
+      <path d="M15 6L24 15 15 24 6 15Z" fill="#19232a"/>
+    </g>
+    <g id="plot">
+      <rect x="1" y="1" width="88" height="88" rx="4" stroke="#a2dba0" stroke-width="2" stroke-dasharray="7 4" fill="#a2dba0" fill-opacity=".08"/>
+      <path d="M34 45H56M45 34V56" stroke="#a2dba0" stroke-width="3"/>
+    </g>
+    <pattern id="mapgrid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <rect width="28" height="28" fill="#203434" stroke="#4b5e59" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1040" height="688" rx="14" fill="#111f25"/>
+  <g transform="translate(30 53)">
+    <rect width="600" height="600" fill="url(#grid)"/>
+    <path d="M390 0H480V120H390Z" fill="#f4c466" opacity=".16"/>
+    <path d="M150 330H600V420H150Z" fill="#72c7fa" opacity=".13"/>
+    <path fill="url(#wall)" fill-rule="evenodd" d="M0 0H600V600H0Z M30 30H570V570H30Z M390 0H480V30H390Z M570 330H600V420H570Z"/>
+    <use xlink:href="#post" x="360"/><use xlink:href="#post" x="480"/>
+    <use xlink:href="#post" x="570" y="300"/><use xlink:href="#post" x="570" y="420"/>
+    <g stroke="#aebeba" stroke-width="2" fill="#3e575a">
+      <rect x="121" y="121" width="58" height="58" rx="4"/>
+      <rect x="241" y="121" width="58" height="58" rx="4"/>
+      <rect x="391" y="121" width="88" height="58" rx="4"/>
+      <rect x="61" y="241" width="58" height="58" rx="4"/>
+      <rect x="151" y="241" width="58" height="58" rx="4"/>
+      <rect x="241" y="241" width="88" height="88" rx="4"/>
+      <rect x="391" y="241" width="88" height="88" rx="4"/>
+    </g>
+    <g font-size="16" text-anchor="middle" fill="#f2efe5" font-weight="bold">
+      <text x="150" y="156">Power</text><text x="270" y="156">Power</text>
+      <text x="435" y="156">Refinery</text><text x="90" y="276">Ops</text>
+      <text x="180" y="275" font-size="13">Barracks</text>
+      <text x="285" y="292" font-size="22">HQ</text><text x="435" y="291">Factory</text>
+      <text x="435" y="-15" fill="#ffcd68" font-size="18">To ore</text>
+    </g>
+    <path fill="none" stroke="#ffcd68" stroke-width="4" stroke-linecap="round" d="M418 107V12M409 21L418 12 427 21M452 12V107M443 98L452 107 461 98"/>
+    <path fill="none" stroke="#87d4fc" stroke-width="4" stroke-linejoin="round" d="M180 307V375H590M435 335V375M579 365L590 375 579 385"/>
+    <use xlink:href="#plot" x="90" y="450"/><use xlink:href="#plot" x="240" y="450"/><use xlink:href="#plot" x="390" y="450"/>
+  </g>
+  <g transform="translate(695 53)">
+    <text y="23" fill="#f2efe5" font-size="26" font-weight="bold">100 × 100 map</text>
+    <g transform="translate(0 48)">
+      <rect width="280" height="280" fill="url(#mapgrid)"/>
+      <rect x="14" y="112" width="56" height="56" fill="#a2dba0"/>
+      <rect x="210" y="112" width="56" height="56" fill="#e7ab85"/>
+      <g text-anchor="middle" fill="#132328" font-size="24" font-weight="bold"><text x="42" y="148">A</text><text x="238" y="148">B</text></g>
+    </g>
+    <g fill="#f2efe5" font-size="20">
+      <text y="369" font-weight="bold" font-size="25">20 × 20 per start</text>
+      <text y="400" fill="#afc0bb">4% of the map each</text>
+      <path d="M0 425H280" stroke="#50605f"/>
+      <use xlink:href="#post" x="0" y="444"/><text x="45" y="466">Defence post</text>
+      <path stroke="#ffcd68" stroke-width="4" d="M1 503H29"/><text x="45" y="510">Miner route</text>
+      <path stroke="#87d4fc" stroke-width="4" d="M1 547H29"/><text x="45" y="554">Troops and vehicles</text>
+      <rect x="2" y="578" width="25" height="25" fill="none" stroke="#a2dba0" stroke-width="2" stroke-dasharray="5 3"/><text x="45" y="598">Open 3 × 3 plot</text>
+    </g>
+  </g>
+</svg>

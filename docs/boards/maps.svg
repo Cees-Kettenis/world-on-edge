@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="535" viewBox="0 0 1200 535" font-family="Liberation Sans, Arial, sans-serif">
+  <title>Three skirmish maps with ore fields and capturable sites</title>
+  <defs>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M0 36V0H36" fill="none" stroke="#fff" opacity=".18"/></pattern>
+    <pattern id="rock" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="#17232b"/><path d="M0 0V9" stroke="#607075" stroke-width="3"/></pattern>
+    <g id="home"><rect x="-17" y="-17" width="34" height="34" fill="#63c8ff" stroke="#112630" stroke-width="3"/><text y="7" text-anchor="middle" font-weight="bold" font-size="20" fill="#13242d">A</text></g>
+    <g id="away"><rect x="-17" y="-17" width="34" height="34" fill="#fe896c" stroke="#301f19" stroke-width="3"/><text y="7" text-anchor="middle" font-weight="bold" font-size="20" fill="#13242d">B</text></g>
+    <path id="ore" d="M0 -12L12 0 0 12 -12 0Z" fill="#ffcf64" stroke="#503c21" stroke-width="2"/>
+    <g id="rich"><use xlink:href="#ore" x="-8"/><use xlink:href="#ore" x="8"/></g>
+    <circle id="pad" r="16" fill="#edf2e9" stroke="#1d343b" stroke-width="2"/>
+    <g id="pump"><use xlink:href="#pad"/><text y="7" text-anchor="middle" font-size="20" font-weight="bold">P</text></g>
+    <g id="work"><use xlink:href="#pad"/><text y="7" text-anchor="middle" font-size="20" font-weight="bold">W</text></g>
+    <g id="sub"><use xlink:href="#pad"/><text y="7" text-anchor="middle" font-size="20" font-weight="bold">S</text></g>
+    <g id="start"><path fill="url(#grid)" d="M0 0H360V360H0Z"/><use xlink:href="#home" x="54" y="180"/><use xlink:href="#away" x="306" y="180"/><use xlink:href="#ore" x="54" y="124"/><use xlink:href="#ore" x="306" y="236"/></g>
+    <g id="quay">
+      <path d="M156 0H204V180H156Z" fill="#153749"/>
+      <path d="M156 0V180M204 0V180" stroke="#8ba5a6" stroke-width="4"/>
+      <path d="M54 180L106 90H254L306 180" fill="none" stroke="#b5b7a2" stroke-width="9"/>
+      <rect x="146" y="75" width="68" height="30" fill="#918674" stroke="#ecb588" stroke-width="3"/>
+      <path d="M142 90H218" stroke="#ffe0ac" stroke-dasharray="6 4" stroke-width="2"/>
+      <path d="M35 28H90M35 42H90M35 56H90M266 121H315M266 135H315" stroke="#354844" stroke-width="8" stroke-dasharray="16 3"/>
+    </g>
+    <g id="basin">
+      <path d="M0 60L42 54 126 134 180 180 225 206 306 180M54 180L102 207 186 319 360 278" fill="none" stroke="#d2ae7d" stroke-width="7"/>
+      <path d="M78 0H184L152 43 112 49 87 32Z M0 265L45 245 54 285 110 325 90 360H0Z" fill="url(#rock)"/>
+    </g>
+    <g id="ridge">
+      <path d="M102 0L139 0 152 46 119 71 99 50Z M101 103L139 109 148 141 127 163 98 153Z M91 199L115 191 146 218 141 259 101 252Z M102 295L131 296 165 360H86Z" fill="url(#rock)" stroke="#bbcfd2" stroke-width="2"/>
+      <path d="M54 180L74 86H187M54 180H180M54 180L67 275H180" stroke="#9db1b4" stroke-width="8" fill="none"/>
+    </g>
+  </defs>
+  <path fill="#101d24" d="M0 0H1200V535H0Z"/>
+  <g fill="#edf2e9" font-weight="bold" font-size="27">
+    <text x="25" y="46">Port Kestrel</text><text x="420" y="46">Copper Basin</text><text x="815" y="46">North Pass</text>
+  </g>
+  <g transform="translate(25 70)">
+    <rect width="360" height="360" fill="#536b5f"/>
+    <use xlink:href="#quay"/><use xlink:href="#quay" transform="rotate(180 180 180)"/><use xlink:href="#start"/>
+    <use xlink:href="#rich" x="113" y="45"/><use xlink:href="#rich" x="247" y="315"/>
+    <use xlink:href="#pump" x="235" y="57"/><use xlink:href="#pump" x="125" y="303"/>
+    <use xlink:href="#sub" x="122" y="185"/><use xlink:href="#sub" x="238" y="175"/>
+  </g>
+  <g transform="translate(420 70)">
+    <rect width="360" height="360" fill="#9a7654"/>
+    <use xlink:href="#basin"/><use xlink:href="#basin" transform="rotate(180 180 180)"/><use xlink:href="#start"/>
+    <use xlink:href="#rich" x="180" y="180"/><use xlink:href="#rich" x="180" y="140"/><use xlink:href="#rich" x="180" y="220"/>
+    <use xlink:href="#work" x="180" y="68"/><use xlink:href="#work" x="180" y="292"/>
+    <use xlink:href="#pump" x="96" y="239"/><use xlink:href="#pump" x="264" y="121"/>
+  </g>
+  <g transform="translate(815 70)">
+    <rect width="360" height="360" fill="#758b95"/>
+    <use xlink:href="#ridge"/><use xlink:href="#ridge" transform="rotate(180 180 180)"/><use xlink:href="#start"/>
+    <use xlink:href="#rich" x="180" y="48"/><use xlink:href="#rich" x="180" y="312"/>
+    <use xlink:href="#work" x="180" y="180"/><use xlink:href="#sub" x="180" y="119"/><use xlink:href="#sub" x="180" y="241"/>
+  </g>
+  <g transform="translate(46 482)" font-size="21">
+    <use xlink:href="#home"/><use xlink:href="#away" x="38"/><use xlink:href="#ore" x="167"/><use xlink:href="#rich" x="300"/>
+    <use xlink:href="#pump" x="462"/><use xlink:href="#work" x="644"/><use xlink:href="#sub" x="832"/>
+    <rect x="1007" y="-14" width="28" height="28" fill="url(#rock)" stroke="#657d8b"/>
+    <g fill="#edf2e9"><text x="67" y="7">HQ</text><text x="191" y="7">Ore</text><text x="332" y="7">Rich ore</text><text x="490" y="7">Oil pump</text><text x="672" y="7">Workshop</text><text x="859" y="7">Substation</text><text x="1047" y="7">Ridge</text></g>
+  </g>
+</svg>

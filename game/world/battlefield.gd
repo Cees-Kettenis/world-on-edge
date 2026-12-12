@@ -1,0 +1,419 @@
+extends Node3D
+const C = preload("res://game/catalog.gd")
+const E = preload("res://game/simulation/entity.gd")
+const Match = preload("res://game/simulation/match.gd")
+const Field = preload("res://game/simulation/field.gd")
+const Art = preload("res://game/world/art.gd")
+const GROUND = preload("res://game/world/ground.gdshader")
+var art := Art.new()
+var sim: Match
+var camera := Camera3D.new()
+var focus: Vector2
+var zoom := 1.0
+var target_zoom := 1.0
+var anchor := Vector2.ZERO
+var views := {}
+
+var fog: ImageTexture
+var last_tick := -1
+var rng := RandomNumberGenerator.new()
+var batches := {}
+var fx := []
+var ground_noise := NoiseTexture2D.new()
+var pads := {}
+var lanes: Node3D
+var roads_revision := -1
+
+
+func setup(match_state: Match) -> void:
+	sim = match_state
+	rng.seed = sim.field.index + 300
+	add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.current = true
+	camera.far = 300
+	focus = Vector2(sim.players[0].home)
+	orient()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("17242b")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("cedffe")
+	env.ambient_light_energy = .58
+	var world := WorldEnvironment.new()
+	world.environment = env
+	add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-46, -47, 0)
+	sun.light_color = Color("ffe6ca")
+	sun.light_energy = 1.29
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.ssao_enabled = false
+	env.ssao_radius = .76
+	env.ssao_intensity = 2.2
+	sun.shadow_enabled = false
+	sun.directional_shadow_max_distance = 160
+	sun.shadow_bias = .045
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	add_child(sun)
+	make_map()
+	sim.hit.connect(tracer)
+	sync(1)
+
+
+func orient() -> void:
+	camera.size = 32.0 / zoom
+	var center := Vector3(focus.x, 0, focus.y) + Vector3(1, 0, -1).normalized() * (camera.size * 132 / 900)
+	camera.position = center + Vector3(60, 59.41, 60)
+	camera.look_at(center)
+
+
+func project(p: Vector2, height := 0.0) -> Vector2:
+	return camera.unproject_position(Vector3(p.x, height, p.y))
+
+
+func ground(p: Vector2) -> Vector2:
+	var origin := camera.project_ray_origin(p)
+	var ray := camera.project_ray_normal(p)
+	var at := origin - ray * (origin.y / ray.y)
+	return Vector2(at.x, at.z)
+
+
+func pan(amount: Vector2) -> void:
+	focus += ground(amount) - ground(Vector2.ZERO)
+	focus = focus.clamp(Vector2.ZERO, Vector2.ONE * 99)
+	orient()
+
+
+func scroll(factor: float, mouse: Vector2) -> void:
+	target_zoom = clampf(target_zoom * factor, .67, 2.25)
+	anchor = mouse
+
+
+func update_camera(delta: float) -> void:
+	if absf(target_zoom - zoom) < .0001:
+		return
+	var p := ground(anchor)
+	zoom = lerpf(zoom, target_zoom, 1 - exp(-delta * 16))
+	orient()
+	focus = (focus + p - ground(anchor)).clamp(Vector2.ZERO, Vector2.ONE * 99)
+	orient()
+
+
+func uses_western_art(side: int) -> bool:
+	return side >= 0 and C.NATIONS[sim.players[side].nation][1] == "NATO"
+
+
+func model(u: E) -> Mesh:
+	return art.get_model(
+		u.kind, u.side if u.side >= 0 else 2, cos(u.heading) + sin(u.heading) < 0, uses_western_art(u.side)
+	)
+
+
+func bridge_part(kind: String) -> Mesh:
+	var mesh := BoxMesh.new()
+	var rail := kind == "rail"
+	mesh.size = Vector3(.99, .29, .12) if rail else Vector3(.99, .07, .99)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("b57f35") if rail else Color("51575a")
+	mesh.material = mat
+	return mesh
+
+
+func decorate(kind: String, p: Vector2, size: Vector3, variation := 0.0) -> void:
+	var key := "%s:%d:%d" % [kind, floori(p.x / 25), floori(p.y / 25)]
+	if not batches.has(key):
+		batches[key] = []
+	var mirrored := Basis(Vector3(0, 0, 1), Vector3.UP, Vector3(1, 0, 0))
+	var basis := mirrored if variation > 3.14 else Basis.IDENTITY
+	batches[key].append(
+		Transform3D(basis.scaled_local(size), Vector3(p.x, .2 if kind == "rail" else .0, p.y))
+	)
+
+
+func make_map() -> void:
+	var index := sim.field.index
+	var mat := ShaderMaterial.new()
+	mat.shader = GROUND
+	var noise := FastNoiseLite.new()
+	noise.frequency = .12
+	var tex := ground_noise
+	tex.noise = noise
+	tex.seamless = true
+	var data := sim.field.terrain.duplicate()
+	for i in data.size():
+		data[i] *= 85
+	mat.set_shader_parameter("noise_map", tex)
+	mat.set_shader_parameter("grit", preload("res://assets/art/snow.png"))
+	mat.set_shader_parameter(
+		"terrain",
+		ImageTexture.create_from_image(Image.create_from_data(100, 100, false, Image.FORMAT_R8, data))
+	)
+	mat.set_shader_parameter("earth", Color.hex((C.MAPS[index][3] << 8) | 255))
+	mat.set_shader_parameter("region", index)
+	make_plane(mat, 160, -.025)
+	fog = ImageTexture.create_from_image(
+		Image.create_from_data(100, 100, false, Image.FORMAT_R8, sim.vision[0])
+	)
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, shadows_disabled, depth_draw_never;
+uniform sampler2D fog : filter_linear, repeat_disable;
+void fragment(){ALBEDO=vec3(.005,.014,.022);ALPHA=1.-texture(fog,UV).r;}"""
+	var mist := ShaderMaterial.new()
+	mist.shader = sh
+	mist.set_shader_parameter("fog", fog)
+	make_plane(mist, 100, .025)
+	for x in range(-5, 105):
+		for y in range(-5, 105):
+			var pos := Vector2(x, y)
+			var cell := Vector2i(x, y)
+			match sim.field.at(cell):
+				Field.RIDGE:
+					if not Field.BOUNDS.has_point(cell) and rng.randf() > .035:
+						continue
+					decorate(
+						"ridge" if index != 2 else "rock",
+						pos,
+						Vector3(1.92, rng.randf_range(.72, 2.64), 1.9),
+						rng.randf() * 6
+					)
+					if index != 1 and rng.randf() > .57:
+						decorate(
+							"snowpine" if index == 2 else "pine",
+							pos + Vector2(rng.randf() - .5, rng.randf() - .5),
+							Vector3.ONE * rng.randf_range(.8, 1.8)
+						)
+				Field.BRIDGE:
+					decorate("plank", pos, Vector3.ONE)
+					if y in [21, 28, 71, 78]:
+						decorate("rail", pos, Vector3.ONE)
+				Field.LAND:
+					var edge := minf(minf(x, 99 - x), minf(y, 99 - y))
+					if edge < 4 and rng.randf() < .22:
+						decorate(
+							["pine", "ridge", "snowpine"][index], pos, Vector3.ONE * rng.randf_range(.6, 1.75)
+						)
+					elif rng.randf() < .058:
+						decorate(
+							"grass",
+							pos + Vector2(rng.randf(), rng.randf()),
+							Vector3.ONE * rng.randf_range(.17, .55),
+							rng.randf() * 6
+						)
+					if edge < 6 and index != 1 and rng.randf() < .54:
+						decorate(
+							"pine" if index == 0 else "snowpine",
+							pos,
+							Vector3.ONE * rng.randf_range(.44, 1.31),
+							rng.randf() * 6
+						)
+					if (
+						index == 0
+						and x in [42, 57]
+						and y % 4 == 0
+						and abs(y - 50) > 7
+						and abs(abs(y - 50) - 25) > 6
+					):
+						decorate("crate", pos, Vector3.ONE * 1.42)
+	# Non-blocking ground cover and broken stone around the edges of clearings.
+	for i in 95:
+		var center := Vector2(rng.randf_range(1, 99), rng.randf_range(1, 99))
+		for j in 10:
+			var at := center + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(.06, 2.7)
+			if sim.field.at(Vector2i(at.round())) == Field.LAND:
+				var stone := j % 5 == 0
+				var radius := rng.randf_range(.06, .34)
+				decorate(
+					("rock" if index == 2 else "ridge") if stone else "grass",
+					at,
+					(
+						Vector3(radius, .38 * radius, radius)
+						if stone
+						else Vector3.ONE * rng.randf_range(.18, .58)
+					),
+					rng.randf() * TAU
+				)
+	for key: String in batches:
+		var batch := MultiMeshInstance3D.new()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var kind := key.get_slice(":", 0)
+		mm.mesh = bridge_part(kind) if kind in ["rail", "plank"] else art.get_model(kind)
+		if kind == "grass":
+			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mm.instance_count = batches[key].size()
+		for i in mm.instance_count:
+			mm.set_instance_transform(i, batches[key][i])
+		batch.multimesh = mm
+		add_child(batch)
+	batches.clear()
+
+
+func make_plane(mat: Material, size: float, height: float) -> void:
+	var ground_mesh := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * size
+	ground_mesh.mesh = plane
+	ground_mesh.material_override = mat
+	ground_mesh.position = Vector3(49.5, height, 49.5)
+	ground_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ground_mesh)
+
+
+func decal(key: String, size: Vector2) -> MeshInstance3D:
+	if not pads.has(key):
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://game/world/footing.gdshader")
+		mat.set_shader_parameter("structure", key == "base")
+		mat.set_shader_parameter("road", key == "road")
+		var plane := PlaneMesh.new()
+		plane.size = Vector2.ONE
+		plane.material = mat
+		pads[key] = plane
+	var node := MeshInstance3D.new()
+	node.mesh = pads[key]
+	node.scale = Vector3(size.x, 1, size.y)
+	node.position.y = .013
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return node
+
+
+func connect_yards() -> void:
+	if lanes:
+		lanes.queue_free()
+	lanes = Node3D.new()
+	add_child(lanes)
+	var yards := []
+	for u: E in sim.entities.values():
+		if u.side != 0 or u.mobile or u.site or u.kind in ["wall", "post"]:
+			continue
+		var nearest: E
+		for other: E in yards:
+			if not nearest or other.pos.distance_to(u.pos) < nearest.pos.distance_to(u.pos):
+				nearest = other
+		yards.append(u)
+		if not nearest or nearest.pos.distance_to(u.pos) > 10:
+			continue
+		var bend := Vector2(u.pos.x, nearest.pos.y)
+		for endpoint: Vector2 in [u.pos, nearest.pos]:
+			if endpoint.distance_to(bend) < .5:
+				continue
+			var lane := decal("road", Vector2(1.19, endpoint.distance_to(bend) + .5))
+			var middle := (bend + endpoint) * .5
+			lane.position = Vector3(middle.x, .001, middle.y)
+			if endpoint.x != bend.x:
+				lane.rotation.y = PI * .5
+			lanes.add_child(lane)
+
+
+func exhaust(node: Node3D, u: E) -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://game/world/steam.gdshader")
+	mat.set_shader_parameter("vapor", ground_noise)
+	mat.set_shader_parameter("phase", float(u.id) * .731)
+	var puff := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.72, 2.35)
+	quad.material = mat
+	puff.mesh = quad
+	puff.rotation.y = PI * .25
+	var outlet: Vector2 = {
+		"power": Vector2(-.07, 1.74), "factory": Vector2(-.48, 2.17), "refinery": Vector2(-.62, 2.82)
+	}[u.kind]
+	if uses_western_art(u.side):
+		outlet = {
+			"power": Vector2(-.04, 1.84), "factory": Vector2(-.66, 2.37), "refinery": Vector2(.13, 2.86)
+		}[u.kind]
+	puff.position = Vector3(1, 0, -1).normalized() * (outlet.x - .46) + Vector3.UP * (outlet.y + 1.12)
+	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(puff)
+
+
+func create_view(u: E) -> Node3D:
+	var node := MeshInstance3D.new()
+	if u.deposit:
+		var deposit := MultiMeshInstance3D.new()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = art.get_model("gold" if u.kind == "rich" else "copper")
+		mm.instance_count = 26
+		for i in mm.instance_count:
+			var p := Vector2.from_angle(i * 2.4) * sqrt(float(i) / 26) * 1.67
+			mm.set_instance_transform(
+				i,
+				Transform3D(
+					Basis.IDENTITY.scaled_local(Vector3.ONE * (1.13 - p.length() * .38)), Vector3(p.x, 0, p.y)
+				)
+			)
+		deposit.multimesh = mm
+		node.add_child(deposit)
+	else:
+		node.mesh = model(u)
+	if u.mobile or u.deposit:
+		var span: float = 3.64 if u.deposit else art.UNITS[u.kind][4] * 1.14
+		var shade := decal("unit", Vector2.ONE * span)
+		if u.kind == "drone":
+			shade.position.y -= 1.62
+		node.add_child(shade)
+	else:
+		node.add_child(decal("base", Vector2(u.bounds.size) * 1.58))
+		if u.kind in ["power", "factory", "refinery"]:
+			exhaust(node, u)
+	add_child(node)
+	node.set_meta("owner", u.side)
+	node.set_meta("reverse", cos(u.heading) + sin(u.heading) < 0)
+	views[u.id] = node
+	return node
+
+
+func sync(alpha: float) -> void:
+	if roads_revision != sim.field.revision:
+		roads_revision = sim.field.revision
+		connect_yards()
+	if last_tick != sim.tick:
+		for id in views.keys():
+			if not sim.entities.has(id):
+				views[id].queue_free()
+				views.erase(id)
+		if sim.tick / 5 != last_tick / 5 or last_tick < 0:
+			var buffer: PackedByteArray = sim.vision[0].duplicate()
+			for i in buffer.size():
+				buffer[i] = 255 if buffer[i] else (159 if sim.known[0][i] else 55)
+			fog.update(Image.create_from_data(100, 100, false, Image.FORMAT_R8, buffer))
+		last_tick = sim.tick
+	for u: E in sim.entities.values():
+		var show_unit := can_see(u)
+		if not show_unit and not views.has(u.id):
+			continue
+		var view: Node3D = views[u.id] if views.has(u.id) else create_view(u)
+		view.visible = show_unit
+		if not show_unit:
+			continue
+		if u.site and view.get_meta("owner") != u.side:
+			views[u.id].mesh = model(u)
+			view.set_meta("owner", u.side)
+		var p := u.previous.lerp(u.pos, alpha)
+		view.position = Vector3(p.x, 1.62 if u.kind == "drone" else 0.0, p.y)
+		if u.mobile:
+			var facing := Vector2.from_angle(u.heading)
+			var reverse := facing.x + facing.y < 0
+			var mirrored := facing.x - facing.y < 0
+			if view.get_meta("reverse", false) != reverse:
+				views[u.id].mesh = model(u)
+				view.set_meta("reverse", reverse)
+			view.transform.basis = (
+				Basis(Vector3(0, 0, 1), Vector3.UP, Vector3(1, 0, 0)) if mirrored else Basis.IDENTITY
+			)
+		if u.deposit:
+			view.scale = Vector3.ONE * (.4 if not u.cargo else 1.0)
+	while fx and sim.tick - fx.front()[0] > 6:
+		fx.pop_front()
+
+
+func can_see(u: E) -> bool:
+	return not u.aboard and (u.side == 0 or sim.visible(0, u.cell()) or (not u.mobile and u.seen[0]))
+
+
+func tracer(a: Vector2, b: Vector2, death: bool) -> void:
+	fx.append([sim.tick, a, b, death])

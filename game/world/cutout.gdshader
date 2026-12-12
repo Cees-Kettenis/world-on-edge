@@ -1,0 +1,17 @@
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec3 team : source_color;
+uniform float tint_strength;
+uniform float exposure = 1.0;
+
+void fragment() {
+	vec4 texel = texture(atlas, UV, -0.48);
+	// Only the painted stripe changes owner. Preserve copper, crane paint and lamps.
+	float mask = smoothstep(0.025,0.18,texel.r-max(texel.g,texel.b)*2.15)
+			* (1.-smoothstep(0.125,0.31,texel.g/max(0.01,texel.r)));
+	vec3 paint = team*texel.r + vec3(texel.b*.34);
+	ALBEDO = mix(texel.rgb,paint,mask*tint_strength)*exposure;
+	ALPHA = texel.a;
+	ALPHA_SCISSOR_THRESHOLD = .42;
+}
