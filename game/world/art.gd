@@ -1,7 +1,11 @@
 extends RefCounted
 ## Fixed isometric projections. A ground apron meets a vertical silhouette at
 ## the origin so units can cross the front of the sprite in the depth buffer.
+const C = preload("res://game/catalog.gd")
 const CUTOUT = preload("res://game/world/cutout.gdshader")
+const EAST = preload("res://assets/art/east.png")
+const TOWN = preload("res://assets/art/town.png")
+const LANDMARK = preload("res://assets/art/landmarks.png")
 const BUILDINGS = preload("res://assets/art/building.png")
 const WEST = preload("res://assets/art/west.png")
 const LANDSCAPE = preload("res://assets/art/nature.png")
@@ -65,6 +69,73 @@ const WESTERN := {
 	"ops": [847, 396, 1254, 814, 2.92],
 	"post": [47, 815, 371, 1215, 1.43]
 }
+# Left, front and right foundation corners, in pixels relative to each atlas crop.
+# These are ground contacts, independent of roof height and transparent padding.
+const FOUNDATIONS := {
+	"hq": [7, 240, 209, 331, 411, 240],
+	"power": [9, 220, 186, 302, 376, 216],
+	"barracks": [7, 225, 190, 312, 403, 218],
+	"refinery": [10, 283, 193, 366, 380, 281],
+	"factory": [7, 235, 212, 332, 427, 231],
+	"workshop": [7, 235, 212, 332, 427, 231],
+	"ops": [7, 293, 193, 382, 386, 297],
+	"post": [8, 307, 139, 366, 269, 305],
+	"pump": [7, 261, 193, 347, 392, 255],
+	"substation": [11, 275, 176, 353, 368, 266],
+	"radar": [12, 446, 277, 600, 589, 443],
+	"wall": [17, 292, 189, 384, 384, 289],
+	# Face the hangar towards the taxiway. The runway itself is real ground geometry.
+	"airfield": [535, 275, 228, 504, 8, 360],
+}
+const WEST_FOUNDATIONS := {
+	"hq": [7, 269, 209, 359, 427, 267],
+	"power": [4, 247, 189, 330, 393, 239],
+	"barracks": [1, 256, 190, 341, 413, 246],
+	"refinery": [7, 298, 198, 383, 399, 293],
+	"factory": [0, 261, 208, 358, 432, 258],
+	"ops": [0, 318, 203, 411, 400, 322],
+	"post": [9, 325, 161, 393, 312, 323]
+}
+# Atlas rectangles and the three visible foundation contacts in atlas pixels.
+const EAST_BLOCKS := {
+	"hq": [0, 0, 313, 314, 3, 236, 158, 312, 308, 236],
+	"power": [314, 0, 625, 313, 318, 235, 470, 312, 621, 235],
+	"barracks": [626, 69, 939, 315, 631, 235, 785, 314, 937, 235],
+	"refinery": [940, 14, 1254, 314, 946, 235, 1099, 313, 1251, 235],
+	"factory": [0, 362, 313, 631, 3, 551, 166, 629, 311, 551],
+	"ops": [314, 313, 625, 628, 318, 551, 471, 627, 620, 552],
+	"airfield": [626, 364, 939, 630, 629, 551, 784, 627, 937, 552],
+	"radar": [956, 318, 1238, 630, 971, 567, 1099, 627, 1229, 565],
+	"wall": [49, 703, 267, 907, 55, 848, 156, 901, 258, 843],
+	"post": [325, 669, 615, 915, 332, 838, 472, 910, 609, 834],
+	"bunker": [635, 733, 931, 916, 645, 834, 787, 909, 922, 834],
+	"skyguard": [958, 633, 1233, 916, 969, 841, 1098, 909, 1225, 835],
+	"lookout": [47, 927, 267, 1249, 54, 1194, 159, 1246, 259, 1193],
+	"hospital": [313, 1002, 625, 1254, 317, 1175, 471, 1251, 623, 1176],
+	"airport": [626, 932, 939, 1254, 630, 1176, 788, 1250, 937, 1177],
+	"depot": [940, 999, 1254, 1254, 945, 1170, 1097, 1248, 1251, 1168],
+}
+const CIVIL := {
+	"warehouse": [10, 10, 410, 432, 18, 334, 224, 426, 403, 328],
+	"hall": [438, 0, 818, 425, 449, 340, 630, 427, 807, 338],
+	"inn": [843, 9, 1240, 433, 857, 339, 1034, 430, 1234, 330],
+}
+const SPECIAL := {
+	"skywatch": [3, 6, 499, 476, 6, 320, 249, 467, 491, 321],
+	"thermal": [516, 6, 1016, 479, 521, 322, 767, 468, 1012, 321],
+	"exchange": [1030, 21, 1535, 481, 1035, 321, 1282, 468, 1527, 322],
+	"skywatch_alt": [3, 516, 500, 992, 6, 832, 251, 980, 494, 835],
+	"thermal_alt": [516, 512, 1016, 996, 521, 833, 768, 981, 1012, 834],
+	"exchange_alt": [1026, 521, 1535, 999, 1031, 830, 1280, 981, 1531, 828],
+}
+const PROPS := {
+	"oak": [7, 437, 415, 828, 2.45],
+	"birch": [430, 437, 830, 829, 2.05],
+	"scrub": [932, 447, 1235, 682, 1.25],
+	"boulders": [7, 902, 417, 1211, 1.37],
+	"fence": [428, 892, 826, 1225, 1.66],
+	"lamp": [970, 840, 1135, 1248, .69],
+}
 const SCENERY := {
 	"snowpine": [51, 1, 380, 423, 1.79],
 	"pine": [414, 3, 814, 423, 2.22],
@@ -79,7 +150,24 @@ const SCENERY := {
 var library := {}
 
 
+func block(kind: String, western: bool) -> Array:
+	if kind in SPECIAL:
+		var alternate := western if kind == "thermal" else not western
+		return SPECIAL[kind + "_alt" if alternate else kind]
+	if kind in CIVIL:
+		return CIVIL[kind]
+	if kind in EAST_BLOCKS and (not western or kind in ["hospital", "airport", "depot"]):
+		return EAST_BLOCKS[kind]
+	return []
+
+
 func sheet(kind: String, western: bool) -> Texture2D:
+	if kind in SPECIAL:
+		return LANDMARK
+	if kind in CIVIL or kind in PROPS:
+		return TOWN
+	if kind in EAST_BLOCKS and (not western or kind in ["hospital", "airport", "depot"]):
+		return EAST
 	if kind in SUPPORT_TROOPS or kind in ["bunker", "skyguard", "lookout"]:
 		return SUPPORT
 	if kind in ["jet", "transport", "radar", "airfield"]:
@@ -92,6 +180,11 @@ func sheet(kind: String, western: bool) -> Texture2D:
 
 
 func bounds(kind: String, western: bool) -> Array:
+	var clip := block(kind, western)
+	if clip:
+		return clip
+	if kind in PROPS:
+		return PROPS[kind]
 	if western and kind in WESTERN:
 		return WESTERN[kind]
 	return STRUCTURES.get(kind, UNITS.get(kind, SCENERY.get(kind, [])))
@@ -119,12 +212,56 @@ func cache_mesh(
 	var mat := ShaderMaterial.new()
 	mat.shader = CUTOUT
 	mat.set_shader_parameter("atlas", atlas)
+	if atlas == LANDMARK:
+		mat.set_shader_parameter("landmark", 1 if kind == "skywatch" else 2)
+	if atlas == TOWN:
+		mat.set_shader_parameter("cutoff", .86)
+		mat.set_shader_parameter("foliage", kind in ["birch", "scrub", "oak"])
 	mat.set_shader_parameter("tint_strength", 1.0 if colored else 0.0)
 	mat.set_shader_parameter("team", TEAM[side])
 	mat.set_shader_parameter("exposure", 1.31 if colored else 1.0)
-	var mesh := fuselage(box, mat) if kind in ["jet", "transport"] else card(atlas, box, apron, mat)
+	var mesh: ArrayMesh
+	if kind in FOUNDATIONS or box.size() == 10:
+		mesh = structure(kind, atlas, box, mat)
+	elif kind in ["jet", "transport"]:
+		mesh = fuselage(box, mat)
+	else:
+		mesh = card(atlas, box, apron, mat)
 	library[key] = mesh
 	return mesh
+
+
+func structure(kind: String, atlas: Texture2D, box: Array, material: Material) -> ArrayMesh:
+	var pixels: Array
+	if box.size() == 10:
+		for i in range(4, 10):
+			pixels.append(box[i] - box[i % 2])
+	else:
+		pixels = WEST_FOUNDATIONS[kind] if atlas == WEST else FOUNDATIONS[kind]
+	var span := Vector2(C.SIZE[kind]) * (.99 if kind == "wall" else .93)
+	var centre := Vector3.ZERO
+	if kind == "airfield":
+		span = Vector2(4.84, 2.24)
+		centre = Vector3(-.36, .045, -1.31)
+	var corners := [Vector3(-span.x, 0, span.y), Vector3(span.x, 0, span.y), Vector3(span.x, 0, -span.y)]
+	# Project the two visible faces from a common corner on the actual cell grid.
+	var depth_px: float = 2 * pixels[3] - pixels[1] - pixels[5]
+	var rise := (span.x + span.y) * .495 / depth_px
+	if kind == "airfield" and atlas == EAST:
+		rise *= .58
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(material)
+	for n in [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5]:
+		var col: int = n / 2
+		var x: float = pixels[2 * col]
+		var bottom: float = pixels[2 * col + 1]
+		var y := bottom if n % 2 else 0.
+		surface.set_uv((Vector2(box[0], box[1]) + Vector2(x, y)) / atlas.get_size())
+		surface.set_uv2(Vector2(x / (box[2] - box[0]), 1. - y / (box[3] - box[1])))
+		surface.add_vertex(centre + corners[col] * .5 + Vector3.UP * (.025 + (bottom - y) * rise))
+	surface.index()
+	return surface.commit()
 
 
 func card(texture: Texture2D, box: Array, apron: float, material: Material) -> ArrayMesh:

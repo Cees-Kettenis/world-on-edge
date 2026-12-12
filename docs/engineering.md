@@ -64,7 +64,7 @@ Treat shared definitions as read-only. Store changing values such as cargo and c
 
 ## Checks before expanding
 
-1. Import a clean checkout and load every country and map. Run a setup smoke test for all 147 combinations of player country, AI country and map at Standard difficulty, including mirrors.
+1. Import a clean checkout and load every country and map. Run a setup smoke test for all 245 combinations of player country, AI country and map at Standard difficulty, including mirrors.
 2. Test cancellations, queue loss, blocked exits, ore depletion, simultaneous captures, low power recovery, pause, forced draws and rematch cleanup.
    Check that moving a miner out of range cancels a pending refinery placement without spending the charge. Test temporary power expiry after a substation changes hands and across pause and resume.
    Start a 400-credit plant with only 200 credits. It should stall halfway and automatically resume on income. Repeat with a manual hold. Verify that a second right-click refunds only actual spend once. Reopen a ready footprint after right-clicking on the field. Try an invalid tile, then place it and confirm the queue releases once. Check that only a paid refinery spawns a miner.

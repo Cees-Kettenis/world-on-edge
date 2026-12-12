@@ -240,7 +240,7 @@ func test_flight(s):
 	key(KEY_W)
 	await frame()
 	await build(2, "radar", Vector2(12.5, 54.5), 1)
-	await build(3, "airfield", Vector2(17.5, 55), 1)
+	await build(3, "airfield", Vector2(17.5, 56), 1)
 	verify(s.base.radar_online(), "Radar online in Sites tab")
 	key(KEY_Y)
 	await frame()
@@ -273,6 +273,100 @@ func test_flight(s):
 	verify(jet.action == "idle" and jet.rounds == 3, "Ready after servicing")
 
 
+func test_coverage(s):
+	var post = s.sim.add("post", 0, Vector2i(18, 49))
+	var bunker = s.sim.add("bunker", 0, Vector2i(20, 51))
+	s.sim.update_vision()
+	click(s.world.project(post.pos))
+	s.pointer = Vector2(400, 530)
+	await frame()
+	verify(s.range_target() == post, "Selected defence keeps its range")
+	s.pointer = s.world.project(bunker.pos)
+	await frame()
+	verify(s.range_target() == bunker, "Hover previews another defence")
+	s.mode = "skyguard"
+	await frame()
+	verify(s.range_target() == null, "Use placement range instead of selection")
+	verify(
+		s.C.defence_radius("wall") == 0 and s.C.defence_radius("lookout") == s.C.LOOKOUT_SIGHT,
+		"Sight and walls"
+	)
+	for z in [.5, 2.25]:
+		s.world.zoom = z
+		s.world.orient()
+		var radius: float = s.C.RANGE.post
+		var accurate := true
+		for point in s.world.ground_ring(post.pos, radius):
+			if absf(s.world.ground(point).distance_to(post.pos) - radius) > .002:
+				accurate = false
+		verify(accurate, "Projected ring follows ground distance")
+
+
+func test_town(s):
+	s.mode = ""
+	s.world.zoom = 1.25
+	s.world.target_zoom = 1.25
+	var inn = s.sim.find(-1, "inn")
+	var troop = s.sim.add("guard", 0, inn.cell() + Vector2i(0, 4))
+	s.sim.update_vision()
+	s.center(inn.pos)
+	await frame()
+	click(s.world.project(troop.pos, .4))
+	click(s.world.project(inn.pos), MOUSE_BUTTON_RIGHT)
+	verify(troop.action == "garrison", "Right-click sends troops inside")
+	for i in 70:
+		s.sim.step()
+	await frame()
+	verify(not s.world.can_see(troop) and inn.side == 0, "Sheltered units leave selection")
+	click(s.world.project(inn.pos))
+	verify(s.first() == inn, "Select occupied building")
+	key(KEY_D)
+	await frame()
+	verify(s.first() == troop and inn.side == -1 and s.world.can_see(troop), "Evacuate and reselect troops")
+	var depot = s.sim.find(-1, "depot")
+	if depot:
+		var builder = s.sim.add("engineer", 0, depot.bounds.position - Vector2i.ONE)
+		s.sim.send_group([builder.id], depot.cell(), "move", depot)
+		s.sim.step()
+		await frame()
+		verify(not s.world.shortcuts.has(depot.bounds.position), "Render rebuilt bridge")
+	var airport = s.sim.find(-1, "airport")
+	airport.side = 0
+	airport.captured_tick = s.sim.tick + 1 - s.Match.Settlements.AIRPORT_INTERVAL
+	s.center(airport.pos)
+	s.sim.step()
+	await frame()
+	verify(s.world.uses_western_art(0) != s.world.uses_western_art(1), "Distinct faction art")
+	s.sim.players[1].nation = s.sim.players[0].nation
+	verify(s.world.uses_western_art(0) != s.world.uses_western_art(1), "Distinct mirror art")
+
+
+func test_large_maps():
+	app.switch("setup")
+	await frame()
+	for index in range(3, app.screen.C.MAPS.size()):
+		click(Vector2(678, 225))
+		await frame()
+		verify(app.options.map == index, "Next map in setup")
+		if index == 3:
+			click(Vector2(384, 426))
+		click(Vector2(1170, 790))
+		await frame()
+		await frame()
+		var s = app.screen
+		var size: int = s.C.MAPS[index].size
+		if index == 3:
+			await test_town(s)
+		verify(s.radar.get_width() == size and s.base.home.x > 99, "Large map and swapped start")
+		var far := Vector2i(size - 12, size - 13)
+		var point: Vector2 = s.map_point(Vector2(far))
+		verify(s.map_cell(point) == far, "Minimap coordinates near far edge")
+		click(point)
+		verify(s.world.focus.distance_to(Vector2(far)) < 2., "Minimap camera beyond original bounds")
+		app.switch("setup")
+		await frame()
+
+
 func run():
 	var display := SubViewport.new()
 	display.size = Vector2i(1920, 1080)
@@ -293,6 +387,14 @@ func run():
 	click(Vector2(154, 576))
 	await frame()
 	verify(app.screen.page == "setup", "Skirmish setup")
+	click(Vector2(1200, 108))
+	await frame()
+	click(Vector2(1390, 533))
+	verify(app.options.crates == 1, "Enable supply crates")
+	click(Vector2(1384, 223))
+	verify(app.options.crates == 0, "Reset match rules")
+	click(Vector2(1200, 108))
+	await frame()
 	click(Vector2(1170, 790))
 	await frame()
 	await frame()
@@ -369,6 +471,9 @@ func run():
 	await frame()
 	await frame()
 	verify(app.screen != s and app.screen.first().kind == "mcv", "Rematch")
+	await test_coverage(app.screen)
+	await test_town(app.screen)
+	await test_large_maps()
 	print("Input test failures ", errors)
 	app.audio.shutdown()
 	await create_timer(.18).timeout

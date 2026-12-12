@@ -2,7 +2,6 @@ extends "res://game/ui/panel.gd"
 const Match = preload("res://game/simulation/match.gd")
 const E = preload("res://game/simulation/entity.gd")
 const Base = preload("res://game/simulation/base.gd")
-const Field = preload("res://game/simulation/field.gd")
 const World = preload("res://game/world/battlefield.gd")
 const PLAY := Rect2(0, 0, 1336, 900)
 const RADAR := Rect2(1364, 85, 208, 208)
@@ -49,7 +48,7 @@ var last_sfx := {}
 
 
 func _ready() -> void:
-	sim = Match.new(options.map, options.player, options.enemy, options.level, options.swap)
+	sim = Match.new(options.map, options.player, options.enemy, options.level, options.swap, options)
 	add_child(movement)
 	add_child(world)
 	world.setup(sim)
@@ -143,11 +142,11 @@ func move_camera(delta: float) -> void:
 		follow = false
 		scroll_velocity = scroll_velocity.move_toward(direction.limit_length() * 780., dt * 6000.)
 	else:
-		scroll_velocity = Vector2.ZERO
+		scroll_velocity = scroll_velocity.move_toward(Vector2.ZERO, dt * 9500.)
 	if scroll_velocity:
 		world.pan(scroll_velocity * dt)
 	elif follow and first():
-		center(first().previous.lerp(first().pos, clampf(elapsed * 20., 0., 1.)))
+		center(world.motion(first(), clampf(elapsed * 20., 0., 1.)))
 
 
 func update_selection() -> void:
@@ -170,7 +169,7 @@ func reply(order: String) -> void:
 
 
 func center(p: Vector2) -> void:
-	world.focus = p.clamp(Vector2.ZERO, Vector2.ONE * 99)
+	world.focus = p.clamp(Vector2.ZERO, Vector2.ONE * (sim.field.size - 1))
 	world.orient()
 
 
@@ -181,8 +180,18 @@ func at(p: Vector2) -> E:
 	for u: E in sim.entities.values():
 		if not world.can_see(u):
 			continue
+		if u.garrison and sim.visible(0, u.cell()) and garrison_badge(u).has_point(p):
+			return u
 		if u.mobile:
-			var d := world.project(u.pos, u.altitude + (.1 if u.kind in C.FLYERS else .42)).distance_to(p)
+			var alpha := clampf(elapsed * Match.HZ, 0., 1.)
+			var d := (
+				world
+				. project(
+					world.motion(u, alpha),
+					lerpf(u.previous_altitude, u.altitude, alpha) + (.1 if u.kind in C.FLYERS else .42)
+				)
+				. distance_to(p)
+			)
 			if d < maxf(14, world.zoom * 19) and d < best:
 				pick = u
 				best = d
@@ -222,7 +231,7 @@ func commit_route() -> void:
 
 
 func plot(p: Vector2i) -> void:
-	if not Field.BOUNDS.has_point(p) or not first():
+	if not sim.field.bounds.has_point(p) or not first():
 		return
 	if not sim.field.is_clear(p) and first().kind not in C.FLYERS:
 		p = sim.field.near(p, {}, 2)
@@ -241,7 +250,7 @@ func draw_route() -> void:
 	var path: Array[Vector2i] = []
 	if routing:
 		path.assign(points)
-	elif unit.destination.x >= 0 and unit.action in ["move", "advance", "force", "return"]:
+	elif unit.destination.x >= 0 and unit.action in ["move", "advance", "force"]:
 		path.append(unit.destination)
 		path.append_array(unit.waypoints)
 	var prev := world.project(unit.pos)
@@ -434,6 +443,17 @@ func deploy() -> void:
 			tab = 0
 		else:
 			flash("Move to clear ground before deploying")
+	elif first().garrison:
+		var building := first()
+		var troops := building.passengers.duplicate()
+		sim.unload(building)
+		selected = troops.filter(func(id): return not sim.entities[id].aboard)
+	elif first().kind == "hq" and sim.rules.repack:
+		var vehicle := sim.repack(0)
+		if vehicle:
+			selected = [vehicle.id]
+			mode = ""
+			flash("Move the construction vehicle and press D to deploy")
 	elif first().kind == "jet":
 		for id in selected:
 			var plane: E = sim.entities.get(id)
@@ -444,8 +464,8 @@ func deploy() -> void:
 
 
 func map_cell(where: Vector2) -> Vector2i:
-	return Vector2i((where - RADAR.position) / RADAR.size * Field.SIZE).clamp(
-		Vector2i.ZERO, Vector2i.ONE * (Field.SIZE - 1)
+	return Vector2i((where - RADAR.position) / RADAR.size * sim.field.size).clamp(
+		Vector2i.ZERO, Vector2i.ONE * (sim.field.size - 1)
 	)
 
 
@@ -467,7 +487,7 @@ func click_ui(code: String, mouse: int, shift := false) -> void:
 		elif first() and first().mobile:
 			sim.send_group(selected, cell, "move", null, shift)
 			reply("move")
-		elif first() and first().kind in ["barracks", "factory", "airfield", "hq"]:
+		elif first() and (first().kind in C.PRODUCERS or first().kind == "hq"):
 			rally_at(cell)
 		return
 	if mouse != MOUSE_BUTTON_LEFT and not (right and code.begins_with("job:")):
@@ -590,7 +610,13 @@ func rally_at(cell: Vector2i) -> void:
 		mixer.say("rally", 0)
 		flash(C.NAMES[first().kind] + " rally point set")
 	else:
-		flash("Choose reachable ground for the rally point")
+		flash(
+			(
+				"Choose explored open ground"
+				if first().kind == "airport"
+				else "Choose reachable ground for the rally point"
+			)
+		)
 
 
 func field_click(event: InputEventMouseButton) -> void:
@@ -621,7 +647,7 @@ func field_click(event: InputEventMouseButton) -> void:
 		if target and target.side == 0 and not target.mobile and not target.site:
 			if mode == "sell":
 				if not sim.sell(0, target):
-					flash("Cannot sell headquarters")
+					flash("Cannot sell this building")
 				update_selection()
 			elif target.hp < target.max_hp:
 				target.repairing = not target.repairing
@@ -675,11 +701,11 @@ func give_order(event: InputEventMouseButton) -> void:
 		action = "suppress"
 	elif event.alt_pressed:
 		action = "force"
-	if not Field.BOUNDS.has_point(p):
+	if not sim.field.bounds.has_point(p):
 		return
 	if target == first() and selected.size() == 1:
 		return
-	if first().kind in ["barracks", "factory", "hq", "airfield"]:
+	if first().kind in C.PRODUCERS or first().kind == "hq":
 		rally_at(p)
 		return
 	if not first().mobile:
@@ -687,6 +713,13 @@ func give_order(event: InputEventMouseButton) -> void:
 	if action != "suppress" and not target and not sim.field.is_clear(p) and first().kind not in C.FLYERS:
 		flash("Route blocked")
 		return
+	if target and target.garrison and target.side != 1 and action == "move":
+		if target.hp <= target.max_hp * C.EVACUATE_AT and first().kind != "engineer":
+			flash("Send an engineer to repair this building")
+			return
+		if first().kind not in C.OCCUPANTS and first().kind != "engineer" and selected.size() == 1:
+			flash("Garrison with infantry, pathfinders or guards")
+			return
 	var voice := "attack" if action == "suppress" else "move"
 	if target:
 		if target.deposit and first().kind == "miner":
@@ -704,15 +737,23 @@ func give_order(event: InputEventMouseButton) -> void:
 
 func refresh_map() -> void:
 	last_map = sim.tick
-	var img := Image.create_empty(100, 100, false, Image.FORMAT_RGB8)
-	var palette := [Color.hex((C.MAPS[options.map][3] << 8) | 255), Color("3e4243"), Color("154567"), DIM]
-	for y in 100:
-		for x in 100:
-			var index := y * 100 + x
-			var paint: Color = palette[sim.field.terrain[index]]
-			img.set_pixel(
-				x, y, paint.darkened(0 if sim.vision[0][index] else (.42 if sim.known[0][index] else .63))
-			)
+	var size := sim.field.size
+	# Precompute the three visibility shades once per terrain type.
+	var colors := PackedInt32Array()
+	for tint in [0., .42, .63]:
+		for paint: Color in [
+			Color.hex((C.MAPS[options.map].earth << 8) | 255), Color("3e4243"), Color("154567"), DIM
+		]:
+			colors.append(paint.darkened(tint).to_abgr32())
+	var pixels := PackedInt32Array()
+	pixels.resize(size * size)
+	var visible_cells: PackedByteArray = sim.vision[0]
+	var explored: PackedByteArray = sim.known[0]
+	var terrain := sim.field.terrain
+	for i in pixels.size():
+		var shade := 0 if visible_cells[i] else (4 if explored[i] else 8)
+		pixels[i] = colors[shade + terrain[i]]
+	var img := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, pixels.to_byte_array())
 	if radar.get_width():
 		radar.update(img)
 	else:
@@ -763,11 +804,95 @@ func draw_rank(u: E, point: Vector2) -> void:
 		label(title, top.x - 57, y, 17, Color(color, fade), true, 114, HORIZONTAL_ALIGNMENT_CENTER)
 
 
+func range_target() -> E:
+	if placing() or dragging:
+		return null
+	if hovering and C.defence_radius(hovering.kind) > 0 and sim.visible(0, hovering.cell()):
+		return hovering
+	var unit := first()
+	return unit if unit and C.defence_radius(unit.kind) > 0 else null
+
+
+func draw_defence_range(kind: String, origin: Vector2, enemy := false, valid := true) -> void:
+	var radius := C.defence_radius(kind)
+	var ring := world.ground_ring(origin, radius)
+	var color := GREEN
+	var title := "Range"
+	var warning := ""
+	if kind == "lookout":
+		title = "Sight"
+		color = GOLD
+	elif kind == "bunker":
+		title = "Ground"
+	elif kind == "skyguard":
+		title = "Air"
+		color = Color("77cbff")
+		var demand: int = base.demand + (C.DEMAND[kind] if placing() else 0)
+		if not enemy and valid and demand > base.supply:
+			warning = "   /   Low power"
+			color = GOLD
+	if enemy or not valid:
+		color = RED
+	draw_colored_polygon(ring, Color(color, .075))
+	ring.append(ring[0])
+	draw_polyline(ring, Color(INK, .8), 4., true)
+	draw_polyline(ring, color, 2., true)
+
+	# Keep the readout on the rim, away from the footprint and cursor.
+	title += "   %s cells" % String.num(radius, 1).trim_suffix(".0") + warning
+	var width := HEAVY.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 26
+	var centre := world.project(origin)
+	var top := world.project(origin + Vector2.ONE.normalized() * -radius)
+	var anchor := top if top.y >= 84 else centre * 2 - top
+	if not PLAY.grow(-16).has_point(anchor):
+		anchor = centre + Vector2(0, 54)
+	if not PLAY.grow(-16).has_point(anchor):
+		return
+	var x := clampf(anchor.x - width * .5, 4, PLAY.end.x - width - 4)
+	surface(Rect2(x, anchor.y - 14, width, 28), Color(INK, .96), 9, color)
+	label(title, x, anchor.y + 6, 17, color, true, width, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func draw_foundation(u: E, color: Color) -> void:
+	# Keep the roof and runway clear by marking only the footprint corners.
+	var half := Vector2(u.bounds.size) * .5
+	var length := minf(.65, minf(half.x, half.y) * .6)
+	for axis in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var corner: Vector2 = u.pos + half * axis
+		var bracket := PackedVector2Array(
+			[
+				world.project(corner - Vector2(axis.x * length, 0)),
+				world.project(corner),
+				world.project(corner - Vector2(0, axis.y * length))
+			]
+		)
+		draw_polyline(bracket, Color(INK, .7), 4., true)
+		draw_polyline(bracket, color, 2., true)
+
+
+func garrison_badge(u: E) -> Rect2:
+	var top := world.project(u.pos, 2.55 if u.kind == "inn" else 3.76)
+	return Rect2(top - Vector2(40, 17), Vector2(80, 28))
+
+
 func draw_field() -> void:
+	for cell in sim.rules.drops:
+		if sim.visible(0, cell):
+			var at_drop := world.project(cell)
+			portrait("crate", at_drop + Vector2.UP * 14 * world.zoom, 33 * world.zoom)
+			draw_arc(at_drop, 18 * world.zoom, 0, TAU, 25, GOLD, 1.6, true)
+			if at_drop.distance_to(pointer) < 32:
+				tip = "Right-click to collect supplies"
+	var defence := range_target()
+	if defence:
+		draw_defence_range(defence.kind, defence.pos, defence.side == 1)
 	for u: E in sim.entities.values():
 		if not world.can_see(u):
 			continue
-		var point := world.project(u.pos, u.altitude + .03)
+		var alpha := clampf(elapsed * Match.HZ, 0., 1.)
+		var point := world.project(
+			world.motion(u, alpha), lerpf(u.previous_altitude, u.altitude, alpha) + .03
+		)
 		if not PLAY.grow(120).has_point(point):
 			continue
 		if u.rank > 0:
@@ -776,19 +901,14 @@ func draw_field() -> void:
 		if u.mobile and not focus and u.side >= 0:
 			draw_line(point + Vector2(-4, 2), point + Vector2(4, 2), GREEN if u.side == 0 else RED, 2.5)
 		if focus or u == hovering:
-			var radius := (.53 if u.mobile else u.bounds.size.x * .68) * 34 * world.zoom
-			draw_set_transform(point, 0, Vector2(1, .58))
-			draw_arc(
-				Vector2.ZERO,
-				radius,
-				0,
-				TAU,
-				38,
-				GREEN if focus else (RED if u.side == 1 else TEXT),
-				2.1,
-				true
-			)
-			draw_set_transform(Vector2.ZERO)
+			var color := GREEN if focus else (RED if u.side == 1 else TEXT)
+			if not u.mobile and not u.deposit:
+				draw_foundation(u, color)
+			else:
+				var radius := (.53 if u.mobile else .68) * 34 * world.zoom
+				draw_set_transform(point, 0, Vector2(1, .58))
+				draw_arc(Vector2.ZERO, radius, 0, TAU, 38, color, 2.1, true)
+				draw_set_transform(Vector2.ZERO)
 		if u.kind == "pump" and u.side == 0:
 			var held := sim.tick - u.captured_tick
 			if held >= Base.OIL_INTERVAL and held % Base.OIL_INTERVAL < 24:
@@ -801,7 +921,21 @@ func draw_field() -> void:
 					Color(GOLD, 1. - t * t),
 					true
 				)
-		if u.site or (u.deposit and u == hovering):
+		if u.garrison and sim.visible(0, u.cell()):
+			var owner := GREEN if u.side == 0 else (RED if u.side == 1 else TEXT)
+			var count := u.passengers.size()
+			var slots: int = C.GARRISONS[u.kind]
+			var badge := garrison_badge(u)
+			var top := badge.position + Vector2(40, 17)
+			var caption := "%d / %d" % [count, slots] if count else "Garrison"
+			if u.hp <= u.max_hp * C.EVACUATE_AT:
+				caption = "Repair"
+				owner = GOLD
+			surface(badge, Color(INK, .94), 7, owner)
+			label(caption, top.x - 40, top.y + 2, 16, owner, true, 80, HORIZONTAL_ALIGNMENT_CENTER)
+			if u.hp < u.max_hp:
+				box(top.x - 34, top.y + 5, 68 * u.hp / u.max_hp, 2, owner)
+		elif u.site or (u.deposit and u == hovering):
 			var txt: String = C.NAMES[u.kind] if not u.deposit else str(u.cargo) + " credits"
 			surface(Rect2(point.x - 54, point.y - 60, 108, 24), Color(INK, .88), 10)
 			label(
@@ -818,7 +952,7 @@ func draw_field() -> void:
 			var y := point.y - (31 if u.mobile else 51) * world.zoom
 			box(point.x - 23, y, 46, 6, INK)
 			box(point.x - 22, y + 1, 44 * u.hp / u.max_hp, 4, GREEN if u.side == 0 else RED)
-			if u.action == "capture" or u.repairing:
+			if u.action in ["capture", "takeover"] or u.repairing:
 				label(
 					"+" if u.repairing else str(int(100 * u.timer / 80)) + "%",
 					point.x - 17,
@@ -840,6 +974,8 @@ func draw_field() -> void:
 		var size: Vector2i = C.SIZE[kind]
 		for p in cells:
 			var valid := sim.can_place(0, kind, p, mode == "modular")
+			if C.defence_radius(kind) > 0:
+				draw_defence_range(kind, Vector2(p) + Vector2(size - Vector2i.ONE) * .5, false, valid)
 			for x in size.x:
 				for y in size.y:
 					diamond(p + Vector2i(x, y), GREEN if valid else RED)
@@ -850,7 +986,17 @@ func draw_field() -> void:
 		draw_rect(Rect2(start, pointer - start).abs(), GREEN, false, 1.5)
 	elif hovering and PLAY.has_point(pointer) and Time.get_ticks_msec() - hover_since > 370:
 		tip = C.NAMES[hovering.kind] + "    " + C.TIPS.get(hovering.kind, "")
-		if first() and first().kind == "engineer" and hovering.site and hovering.side != 0:
+		if first() and Match.Settlements.action(first(), hovering) == "restore":
+			tip = "Right-click to repair with an engineer"
+		elif first() and Match.Settlements.action(first(), hovering) == "takeover":
+			tip = "Right-click to capture " + C.NAMES[hovering.kind]
+		elif hovering.garrison and hovering.side != 1:
+			tip = (
+				C.NAMES[hovering.kind] + "    /    Right-click with infantry, guards or pathfinders to enter"
+			)
+		elif hovering.kind == "depot":
+			tip = "Bridge open" if hovering.side != -1 else "Send an engineer to open a new crossing"
+		elif first() and first().kind == "engineer" and hovering.site and hovering.side != 0:
 			tip = "Right-click to capture    /    " + tip
 		elif hovering.kind == "pump" and hovering.side != 0:
 			tip = "Capture with an engineer    /    " + tip
@@ -864,10 +1010,28 @@ func draw_field() -> void:
 		var sub: String = C.TIPS.get(u.kind, "")
 		if selected.size() > 1:
 			sub = "Right-click to order   /   Ctrl + number to save"
+		elif u.garrison:
+			sub = "%d / %d inside    /    D to evacuate" % [u.passengers.size(), C.GARRISONS[u.kind]]
+		elif u.kind == "airport":
+			var left_ticks := (
+				Match.Settlements.AIRPORT_INTERVAL
+				- (sim.tick - u.captured_tick) % Match.Settlements.AIRPORT_INTERVAL
+			)
+			sub = "Drop in %ds   /   Click open ground" % ceili(float(left_ticks) / Match.HZ)
+		elif u.kind == "depot":
+			sub = "Bridge open"
+		elif u.kind == "skywatch":
+			sub = "Full map online" if base.skywatch_online() else "Restore power for full vision"
 		elif u.kind == "engineer":
-			sub = "Right-click a public site to capture it"
+			sub = "Right-click to repair or capture"
 		elif u.kind == "miner":
 			sub = "%s    /    %d credits" % [u.action.capitalize(), u.cargo]
+		elif u.kind == "airfield":
+			var used := 0
+			for plane: E in sim.entities.values():
+				if plane.home_id == u.id:
+					used += 1
+			sub = "%d / %d bays   /   Left-click to set rally" % [used, C.AIRFIELD_BAYS]
 		elif u.kind in C.PRODUCERS:
 			sub = "Left-click ground to " + ("move" if u.rally.x >= 0 else "set") + " the rally flag"
 		elif u.kind == "jet":
@@ -917,16 +1081,28 @@ func draw_field() -> void:
 				button("undo", "Undo", 542, 830, 80, 47)
 		if u.rally.x >= 0:
 			button("clear_rally", "Clear rally", 420, 820, 130, 44)
-		if u.kind == "mcv":
+		if u.garrison:
+			button("deploy", "D   Evacuate", 421, 830, 150, 47, true)
+		elif u.kind == "hq" and sim.rules.repack:
+			button("deploy", "D   Repack", 565, 820, 135, 44)
+		elif u.kind == "mcv":
 			button("deploy", "D   Deploy", 542, 830, 115, 47, true)
 
 
 func map_point(p: Vector2) -> Vector2:
-	return RADAR.position + (p.clamp(Vector2.ZERO, Vector2.ONE * 99) + Vector2.ONE * .5) * RADAR.size / 100.
+	return (
+		RADAR.position
+		+ (
+			(p.clamp(Vector2.ZERO, Vector2.ONE * (sim.field.size - 1)) + Vector2.ONE * .5)
+			* RADAR.size
+			/ sim.field.size
+		)
+	)
 
 
 func draw_radar() -> void:
 	var active := base.radar_online()
+	var endgame := sim.rules.reveal_survivors(sim.players[1])
 	surface(RADAR.grow(5), BG, 7, LINE)
 	draw_texture_rect(radar, RADAR, false)
 	if active:
@@ -935,20 +1111,28 @@ func draw_radar() -> void:
 			var y := RADAR.position.y + fposmod(scan - i * 2, RADAR.size.y)
 			box(RADAR.position.x, y, RADAR.size.x, 2, Color(GREEN, .19 - i * .018))
 	for u: E in sim.entities.values():
-		if (
-			u.aboard
-			or (u.side != 0 and not u.site and not u.deposit and (not active or not world.can_see(u)))
-		):
+		if u.aboard:
 			continue
+		var contact := endgame and u.side == 1 and sim.rules.is_objective(u)
+		if u.side == 1 and not u.site and not u.garrison:
+			var near_hq := not u.mobile and u.pos.distance_squared_to(sim.enemy_start) <= 17. * 17.
+			if not contact and not near_hq and (not active or not world.can_see(u)):
+				continue
 		var pos := map_point(u.pos)
 		var color := (
 			ORANGE
 			if u.deposit
 			else (
-				TEXT if u.side < 0 or (u.site and not world.can_see(u)) else (GREEN if u.side == 0 else RED)
+				TEXT
+				if u.side < 0 or ((u.site or u.garrison) and not sim.visible(0, u.cell()))
+				else (GREEN if u.side == 0 else RED)
 			)
 		)
-		if u.kind in C.FLYERS:
+		if contact:
+			color = RED
+		if u.garrison and not contact and (u.side == -1 or not sim.visible(0, u.cell())):
+			draw_rect(Rect2(pos - Vector2.ONE * 2, Vector2.ONE * 4), Color(TEXT, .8), false, 1.)
+		elif u.kind in C.FLYERS:
 			draw_colored_polygon(
 				PackedVector2Array([pos + Vector2(0, -4), pos + Vector2(4, 3), pos + Vector2(-4, 3)]), color
 			)
@@ -958,10 +1142,30 @@ func draw_radar() -> void:
 			draw_rect(Rect2(pos - Vector2.ONE * 3, Vector2.ONE * 6), color)
 		if u.id in selected:
 			draw_arc(pos, 5, 0, TAU, 16, TEXT, 1.1)
+	for cell in sim.rules.drops:
+		var supply := map_point(cell)
+		draw_rect(Rect2(supply - Vector2.ONE * 3, Vector2.ONE * 6), GOLD)
 	var corners := PackedVector2Array()
 	for p in [Vector2.ZERO, Vector2(1336, 0), Vector2(1336, 900), Vector2(0, 900), Vector2.ZERO]:
 		corners.append(map_point(world.ground(p)))
 	draw_polyline(corners, TEXT, 1.35, true)
+	# The start marker is public. Only live vision reveals a relocated HQ.
+	var home := sim.enemy_start
+	if base.skywatch_online():
+		var mcv := sim.find(1, "mcv")
+		home = mcv.cell() if mcv else sim.players[1].home
+	var headquarters := map_point(Vector2(home))
+	if not endgame:
+		var diamond_points := PackedVector2Array()
+		for corner in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]:
+			diamond_points.append(headquarters + corner * 8.)
+		var pulse := fmod((sim.tick + elapsed * Match.HZ) / 48., 1.)
+		draw_arc(headquarters, 8. + 7. * pulse, 0, TAU, 32, Color(RED, .7 * (1. - pulse)), 1.4, true)
+		draw_colored_polygon(diamond_points, INK)
+		draw_polyline(diamond_points, RED, 2., true)
+		draw_circle(headquarters, 3., RED)
+		if headquarters.distance_to(pointer) < 13:
+			tip = "Enemy headquarters" if base.skywatch_online() else "Enemy starting position"
 	if first() and first().rally.x >= 0:
 		var flag := map_point(Vector2(first().rally))
 		draw_line(map_point(first().pos), flag, GREEN, 1.5, true)
@@ -982,10 +1186,22 @@ func draw_radar() -> void:
 		if active
 		else ("LOW POWER" if base.has("radar") or base.has("ops") else "MAP   /   W  RADAR")
 	)
+	if base.skywatch_online():
+		status = "SKYWATCH"
+	if endgame:
+		status = "SURVIVORS"
 	surface(Rect2(1369, 90, 106 if active else 143, 21), Color(INK, .94), 7)
 	draw_circle(Vector2(1379, 100), 3, GREEN if active else DIM)
 	label(status, 1388, 106, 15, GREEN if active else DIM, true)
-	region(RADAR, "map", "Left-drag to navigate    /    Right-click to move")
+	region(
+		RADAR,
+		"map",
+		(
+			"Left-drag to navigate    /    Right-click to move"
+			if endgame or headquarters.distance_to(pointer) >= 13
+			else ""
+		)
+	)
 
 
 func draw_sidebar() -> void:
@@ -1018,6 +1234,8 @@ func draw_sidebar() -> void:
 	draw_radar()
 	draw_ability()
 	draw_tabs()
+	if tab == 0:
+		draw_job(base.landmark, C.ITEMS[0].size())
 	for i in C.ITEMS[tab].size():
 		draw_job(C.ITEMS[tab][i], i)
 	box(1354, 795, 218, 1, LINE)
@@ -1085,11 +1303,15 @@ func draw_job(kind: String, index: int) -> void:
 	for q in base.queues[tab]:
 		if q.kind == kind:
 			count += 1
-	if active or r.has_point(pointer):
+	if kind == base.landmark:
+		surface(r, Color("183439") if not missing else Color("1b2c3d"), 8, GREEN if not missing else LINE)
+	elif active or r.has_point(pointer):
 		surface(r, Color("1a353d") if active else PANEL, 8)
 	elif index:
 		box(1356, y, 214, 1, Color("253447"))
 	var hint: String = C.TIPS.get(kind, "")
+	if C.defence_radius(kind) > 0:
+		hint += "   /   %s cells" % String.num(C.defence_radius(kind), 1).trim_suffix(".0")
 	var sub := str(C.SECONDS[kind]) + " sec"
 	if active:
 		var fill: float = float(job.progress) / job.total
@@ -1100,9 +1322,11 @@ func draw_job(kind: String, index: int) -> void:
 			else ("Ready to place" if fill == 1 and tab < 2 else str(int(100 * fill)) + "%")
 		)
 		hint = "Right-click to hold or cancel"
+	if not missing and kind == base.landmark and not active:
+		sub = "Unique   /   " + sub
 	if missing:
-		sub = "Needs " + missing
-	elif tab == 4 and base.demand > base.supply:
+		sub = missing if missing == "Already built" else "Needs " + missing
+	elif tab == 4 and base.demand > base.supply and not base.has("thermal"):
 		sub = "Restore power"
 	if count > 1:
 		sub += "   x" + str(count)
@@ -1130,7 +1354,7 @@ func draw_dialog() -> void:
 	if finished:
 		title = ["VICTORY", "DEFEAT", "DRAW"][sim.winner]
 	label(title, 536, 261, 66, TEXT, true)
-	label(C.MAPS[options.map][0] + "    /    " + clock_text(), 540, 302, 23, DIM)
+	label(C.MAPS[options.map].name + "    /    " + clock_text(), 540, 302, 23, DIM)
 	if finished:
 		for side in 2:
 			var b := sim.players[side]
@@ -1180,7 +1404,7 @@ func _draw() -> void:
 	draw_sidebar()
 	surface(Rect2(20, 20, 251, 43), Color(INK, .93), 14, LINE, true)
 	draw_circle(Vector2(39, 41), 4, GREEN)
-	label(C.MAPS[options.map][0].to_upper(), 53, 49, 21, TEXT, true)
+	label(C.MAPS[options.map].name.to_upper(), 53, 49, 21, TEXT, true)
 	label(clock_text(), 205, 48, 20, DIM)
 	if show_stats:
 		box(20, 72, 316, 38, INK)
@@ -1205,7 +1429,7 @@ func _draw() -> void:
 		info = banner
 	elif base.has("mcv"):
 		info = "Deploy your construction vehicle   [D]"
-	elif not base.has("power"):
+	elif not base.has("power") and not base.has("thermal"):
 		info = "Build and place a power plant   [Q]"
 	elif not base.has("refinery"):
 		info = "Build an ore refinery to start mining"

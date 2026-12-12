@@ -23,7 +23,21 @@ On North Pass, Russia can stay home and earn a bonus on its first three loads. C
 - **Modular refinery.** Show valid footprints within four cells of a friendly miner. Recheck the miner's position, visibility and clear ground on confirmation. The refinery arrives ready to use, takes no queue slot and consumes the usual 15 power. It grants no sale refund or additional building range. The AI favours a rich field with several loads left and a long return trip.
 - **Reserve grid.** Show temporary power separately in the gauge. At ten seconds remaining, preview the balance after expiry and sound a warning if it will go negative. At expiry, remove only the bonus and apply normal low-power rules. The AI activates when demand exceeds supply or a queued building will cause a shortfall.
 
+## Faction landmarks and scouting
+
+Each country keeps its national ability. Each side can also build one landmark through **Q Base**. The opponent can use its own landmark under the same conditions.
+
+| Faction | Landmark | Requirements | Credits / seconds | Effect |
+| --- | --- | --- | --- | --- |
+| NATO | Skywatch | Operations centre and radar station | 2,100 / 35 | Consumes 65 power. Reveals all terrain and units, including a relocated HQ. A power cut restores local sight while keeping the terrain explored. |
+| Eastern Pact | Geothermal works | Operations centre | 1,750 / 30 | Supplies up to 250 power, scaled by building health. Production keeps its normal speed through shortages. Radar still needs power. |
+| Mexico | Trade exchange | Operations centre | 1,600 / 28 | Consumes 25 power. Adds 25% to ore deliveries while powered. Oil income stays the same. |
+
+The minimap marks the enemy start with a red diamond and shows buildings within 17 cells of it. Powered radar adds mobile contacts in sight. Skywatch moves the diamond with the enemy command vehicle. The main battlefield still uses fog of war.
+
 ## Art direction for review
+
+The current game uses two sets of base buildings with different silhouettes. Blue and red show ownership. In a mirror match the opponent uses the alternate set. Mexico uses whichever set contrasts with its opponent and has a dedicated Trade exchange. Units share art across countries. The following table describes further national variations.
 
 Use contemporary industrial architecture and a fixed isometric camera. Keep the same footprint for each type of building across countries. Put national character in the roofline, construction materials and machinery. Reserve a separate stripe and selection marker for player ownership. A player who chooses Russia should be able to play in blue. Use the [revised North Pass study](concepts.md#north-pass-scale-revision) as the scale reference.
 
@@ -39,17 +53,19 @@ Use contemporary industrial architecture and a fixed isometric camera. Keep the 
 
 The original harbour image was rejected. Compare the factory and miner silhouettes at playing distance before commissioning finished assets. Keep ore bright enough to spot against all three terrains. Show ownership by raising a flag on the captured building.
 
-## Three maps
+## Five skirmish maps
 
 ![Top-down skirmish layouts with headquarters, ore, terrain and engineering sites](boards/maps.svg)
 
-These are blockouts for two players. Read each square as a proposed 100 × 100 cell map viewed from above. Start A at approximately 15,50 and B at 85,50. Rotate gameplay features 180 degrees around the centre. Roads are landmarks. Units can cross open ground, and ridges and water block ground movement. Leave a lane through the central workshop yard on North Pass.
+The diagram shows the original three 100 × 100 maps. A starts at (15, 50) and B at (84, 49). Twin Rivers and Frostline start players 24 cells from opposite edges. Rotate gameplay features 180 degrees around the centre. Roads are landmarks. Units can cross open ground, and ridges and water block ground movement. Leave a lane through the central workshop yard on North Pass.
 
 | Map | Opening choice | Map-specific playtest |
 | --- | --- | --- |
 | Port Kestrel | From A, take the north road to rich ore or head east to the crossing. A nearby substation can replace your second plant. B faces the reverse choice. | Do players use both bridges? Keep both bridges open for the first balance pass. Try a timed drawbridge later as a separate variant. |
 | Copper Basin | The central pit has three rich deposits. The side roads offer workshops. Invest pump income in a second miner or send infantry to the pit. | Can a player recover from losing the centre before the first vehicle arrives? |
 | North Pass | Send a miner around a ridge to a side valley or take the central workshop. Engineers can take substations on the way out. | Does anyone give up the workshop to claim both valleys? Can two miners pass each other at a gap? |
+| Twin Rivers (160 × 160) | Six bridges lead to island ore and two workshops. Nearer substations offer an alternative opening. | Do the outer crossings stay useful after the centre is occupied? |
+| Frostline (200 × 200) | Multiple passes through staggered ridges open routes to rich ore and workshops. | Do miners keep using the nearest available pass as deposits run out? |
 
 Test the shortest walk from each start to home ore, the nearest rich deposit and each available site type. Mirror travel time within one simulation tick on an empty map. Keep ore outside the starting clearing and check both routes into the wider map.
 
@@ -61,6 +77,7 @@ Reserve **20 × 20 flat, buildable cells** at each start on all three 100 × 100
 
 | Building | Occupied cells |
 | --- | --- |
+| Airfield, including hangar, apron and runway | 6 × 5 |
 | Headquarters or war factory | 3 × 3 |
 | Ore refinery, including the modular version | 3 × 2 |
 | Power plant, barracks or operations centre | 2 × 2 |
@@ -77,7 +94,7 @@ The example fits seven buildings, four posts and a perimeter with two three-cell
 
 Use the [original manual's construction and mining controls](https://manualzz.com/doc/24314810/westwood-studios-red-alert-2-user-manual) and the [refinery and barracks prerequisite for the factory](https://www.scribd.com/document/942336208/Rulesmd-ini-dat). Values below are World on Edge playtest proposals.
 
-Start with 7,000 credits and a mobile construction vehicle. Select the vehicle and click Deploy or press D to deploy the HQ. Both oil pumps start neutral, one near each base. Capture either with an engineer. Each pump pays 50 credits for every five full seconds of continuous ownership. Recapturing a pump restarts its payout timer. A blocked footprint leaves the vehicle mobile. The starting vehicle counts as the HQ for defeat checks. Reveal the starting area and allow orders into unexplored terrain. Remember explored land and last-known buildings, but hide enemy units outside friendly vision.
+The default opening gives each player 7,000 credits and a mobile construction vehicle. Select the vehicle and click Deploy or press D to deploy the HQ. Both oil pumps start neutral, one near each base. Capture either with an engineer. Each pump pays 50 credits for every five full seconds of continuous ownership. Recapturing a pump restarts its payout timer. A blocked footprint leaves the vehicle mobile. The starting vehicle counts as the HQ for defeat checks. Reveal the starting area and allow orders into unexplored terrain. Remember explored land and last-known buildings, but hide enemy units outside friendly vision.
 
 | Construction | Requires | Credits | Seconds | Power change | Opens |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -122,7 +139,7 @@ Replace lost miners through the factory or a new paid refinery. Sell an eligible
 | Unit | Credits / seconds | Role |
 | --- | --- | --- |
 | Infantry | 150 / 6 | Inexpensive group for holding ground |
-| Engineer | 250 / 9 | Claims one public site and stays there as its operator |
+| Engineer | 250 / 9 | Claims a site, takes over a building, repairs a structure or opens a bridge |
 | Medic | 300 / 10 | Restores 12 health per second to one nearby wounded soldier |
 | Pathfinder | 225 / 8 | Fast infantry with a 19-cell sight radius |
 | Shield guard | 375 / 13 | Slower infantry with 245 health |
@@ -134,26 +151,47 @@ Replace lost miners through the factory or a new paid refinery. Sell an eligible
 | Airlifter | 800 / 18 | Carries four troops over obstacles. Right-click a parked airlifter to board, then press D after landing to unload |
 | Heavy carrier | 1,200 / 30 | Advanced vehicle that transports up to four infantry or engineers |
 
-The barracks trains all five troop types. The factory produces miners, scouts and armoured vehicles. An operations centre unlocks heavy carriers in the factory queue. The airfield runs its own queue under Y Air.
+The barracks trains all five troop types. The factory produces miners, scouts and armoured vehicles. An operations centre unlocks heavy carriers in the factory queue. The airfield runs its own queue under Y Air. Each jet or airlifter keeps one of three marked bays while away. Drones need no bay. A full airfield pauses production of planes until another bay opens. Select the airfield to see occupancy. Right-click a plane’s home airfield to recall it. Returning planes share the runway, then taxi to their assigned bays. Airlifters can also land on open terrain to unload troops.
 
-Select an engineer and right-click a neutral or opponent-owned public building. Preview the path and a flag cursor. On arrival the engineer needs four uninterrupted seconds at the entrance. Moving, taking damage or losing the engineer interrupts progress. The first valid completion changes ownership, consumes one engineer and raises a flag. Break same-tick ties by stable unit ID. Other engineers stop outside. A lost site immediately stops its benefit. Sites stay on the map for recapture. Player-built structures are excluded.
+Placement and selection show a defence’s coverage on the ground. Hovering another visible defence previews its coverage. Watchtowers show sight, bunkers show ground coverage and sky guards show air coverage with a low-power warning.
+
+### Garrison and engineer orders
+
+Select infantry, pathfinders or shield guards and right-click a roadside inn (4 places), warehouse (5) or town hall (6). The counter shows occupancy. Troops inside defend the surrounding 6.5 cells. Select the building and press **D** to evacuate and select the squad. At 30% health or less, troops evacuate automatically. Send an engineer before using that shelter again.
+
+Right-click a target with an engineer selected. Each completed job consumes one engineer. Capturing a public site or taking over an enemy power plant, barracks, refinery, factory, radar station or operations centre takes four uninterrupted seconds at the entrance. Friendly buildings and neutral shelters can be restored to full health. On Port Kestrel and Twin Rivers, send an engineer to a bridge depot to permanently open an additional crossing for both players.
 
 | Public site | Benefit while held | Visual cue |
 | --- | --- | --- |
 | Oil pump | 50 credits every five seconds | Income pop-up and sidebar total |
 | Substation | 75 additional power | Insulator bank lights up and the HUD gauge changes |
 | Workshop | Restores 3% of maximum health per second to friendly ground vehicles within six cells after five seconds out of combat | Open service bay and a repair marker |
+| Hospital | Heals friendly foot troops within six cells by 18 health per second | Hospital building |
+| Regional airport | Up to three infantry every 90 seconds | Drop timer and parachutes |
 
-Only one engineer can operate a particular site. Public sites have no sale value and never extend base placement range.
+Select a captured airport, then left-click explored open ground or right-click the minimap to set the drop point. Clear the rally flag to resume local arrivals. Public sites have no sale value and never extend base placement range.
 
 The first balance check compares an engineer's 250-credit cost to 25 seconds of pump ownership. Two extra engineers from Mexico are only valuable if both can reach useful sites. Russia gains 600 credits over three loads, whether the ore is rich or ordinary. Britain's repair amount caps at the unit's maximum health. Pause Germany's timer when the entire game is paused, but keep it running if its queue empties.
 
+## Match rules
+
+Choose 5,000, 7,000, 10,000 or 15,000 starting credits. **Patrol** adds two infantry and a scout to the MCV. **Convoy** adds a guard, infantry, pathfinder, engineer, scout and armoured vehicle. Optional supply crates appear in mirrored pairs and award 200–500 credits when collected by a ground unit. Repacking the HQ with **D** preserves its health percentage.
+
+**HQ** ends on the loss of the HQ or construction vehicle. **Buildings** requires the loss of all base structures and any construction vehicle. **Elimination** also counts remaining troops, including passengers and garrisons. Walls and public sites are exempt. In the latter two modes, the minimap marks remaining objectives once the opposing command asset is gone.
+
 ## Opponent and match end
 
-The AI pays the same costs, uses the same line of sight and issues the same orders as the player. It knows map landmarks and starting locations. It remembers sightings, never reads hidden movements and sends scouts to refresh stale information. It rebuilds lost prerequisites, replaces a lost miner and uses its country's ability when it would help.
+The AI pays the same costs, uses the same line of sight and issues the same orders as the player. It knows map landmarks and starting locations. It can occupy shelters, send engineers to sites and build its faction landmark. It rebuilds lost prerequisites, replaces a lost miner and uses its country's ability when it would help.
 
 - **Relaxed** gives the player time to expand. Reconsider plans every eight seconds and pursue one objective at a time.
 - **Standard** checks every four seconds and splits attention between ore and public sites.
 - **Hard** checks every two seconds, changes routes after losses and keeps a reserve to recover. Test Standard first.
 
-Destroy the opposing HQ or its undeployed starting vehicle, or accept surrender to win. Both players losing their last command asset on the same tick is a draw. Keep a match going after a player loses a site or their last miner. Aim for 15 to 25 minutes. Record the first vehicle time, income by source, site ownership, ability activations and winner. Swap starts before changing prices. A playtest succeeds when players can describe a different opening worth trying on the same map.
+In the default mode, destroy the opposing HQ or its undeployed starting vehicle to win. Both players losing their last command asset on the same tick is a draw. Keep a match going after a player loses a site or their last miner. Aim for 15 to 25 minutes. Record the first vehicle time, income by source, site ownership, ability activations and winner. Swap starts before changing prices. A playtest succeeds when players can describe a different opening worth trying on the same map.
+
+
+## Reference and remaining scope
+
+The [Westwood manual](https://manualmachine.com/gamespc/commandconquerredalert2/1117998-user-manual/) describes configurable skirmishes, civilian occupation, engineer orders and reinforcement drops. The [CNCNZ guide to tech buildings](https://cncnz.com/games/red-alert-2/tech-buildings/) covers the hospital and airport. World on Edge uses its own designs, prices, capacities, delivery timers and map layouts.
+
+Further skirmish possibilities from the manual include naval maps, infiltration, alliances, team games and co-operative play. They remain outside this one-on-one AI build. LAN requires a separate networking pass.

@@ -5,11 +5,14 @@ var kind: String
 var side: int
 var pos: Vector2
 var previous: Vector2
+var last_step := Vector2.ZERO
+var previous_bank := 0.
 var bounds: Rect2i
 var hp: float
 var max_hp: float
 var seen := [false, false]
 var mobile: bool
+var garrison: bool
 var site: bool
 var captured_tick := 0
 var deposit: bool
@@ -24,6 +27,8 @@ var flight_speed := 0.0
 var ground_speed := 0.0
 var rounds := 3
 var home_id := 0
+var bay := -1
+var taxi_out := false
 var stride := 0.0
 var action := "idle"
 var target := 0
@@ -44,6 +49,7 @@ var field_id := 0
 var passengers: Array[int] = []
 var aboard := 0
 var placed_tick := -1
+var drop_tick := -1
 var free_build := false
 var repairing := false
 
@@ -52,7 +58,8 @@ func _init(number: int, type: String, owner: int, cell: Vector2i) -> void:
 	id = number
 	kind = type
 	side = owner
-	site = type in C.SITES
+	site = type in C.SITES or type == "depot"
+	garrison = type in C.GARRISONS
 	deposit = C.ORE_LOAD.has(type)
 	mobile = C.SPEED.has(type)
 	var size: Vector2i = C.SIZE.get(kind, Vector2i.ONE)
@@ -63,7 +70,9 @@ func _init(number: int, type: String, owner: int, cell: Vector2i) -> void:
 	hp = max_hp
 	speed = C.SPEED.get(type, 0)
 	sight = 17 if type in ["hq", "mcv", "drone"] else (13 if type == "scout" else 9)
-	if type in ["pathfinder", "lookout"]:
+	if type == "lookout":
+		sight = C.LOOKOUT_SIGHT
+	elif type == "pathfinder":
 		sight = 19
 	if type == "drone":
 		altitude = 1.62

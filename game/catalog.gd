@@ -45,9 +45,41 @@ const NATIONS := [
 	["Mexico", "Independent", "Public works", "Two engineers report to headquarters.", "works", 0xc6956a],
 ]
 const MAPS := [
-	["Port Kestrel", "Baltic coast", "Two crossings and a substation on each bank.", 0x72835e],
-	["Copper Basin", "High desert", "The largest ore deposits sit in the open central basin.", 0xbb8a5b],
-	["North Pass", "Northern highlands", "Three narrow passes lead to a shared workshop.", 0xbeced5],
+	{
+		"name": "Port Kestrel",
+		"size": 100,
+		"region": 0,
+		"earth": 0x72835e,
+		"summary": "Two crossings and a substation on each bank."
+	},
+	{
+		"name": "Copper Basin",
+		"size": 100,
+		"region": 1,
+		"earth": 0xbb8a5b,
+		"summary": "The largest ore deposits sit in the open central basin."
+	},
+	{
+		"name": "North Pass",
+		"size": 100,
+		"region": 2,
+		"earth": 0xbeced5,
+		"summary": "Three narrow passes lead to a shared workshop."
+	},
+	{
+		"name": "Twin Rivers",
+		"size": 160,
+		"region": 0,
+		"earth": 0x739868,
+		"summary": "Six bridges link the banks to a mineral-rich island."
+	},
+	{
+		"name": "Frostline",
+		"size": 200,
+		"region": 2,
+		"earth": 0x9ebed1,
+		"summary": "Wide valleys lead around the ridges to two workshops."
+	},
 ]
 const DIFFICULTY := ["Relaxed", "Standard", "Hard"]
 const TABS := ["Q Base", "W Sites", "E Units", "R Mech", "Y Air"]
@@ -58,11 +90,30 @@ const ITEMS := [
 	["miner", "scout", "armour", "carrier"],
 	["drone", "jet", "transport"]
 ]
+const LANDMARKS := {"NATO": "skywatch", "Eastern Pact": "thermal", "Independent": "exchange"}
+const GARRISONS := {"inn": 4, "warehouse": 5, "hall": 6}
+const OCCUPANTS := ["infantry", "guard", "pathfinder"]
+const GARRISON_RANGE := 6.5
+const EVACUATE_AT := .30
 const DEFENCES := ["post", "wall", "bunker", "skyguard", "lookout"]
-const PRODUCERS := ["barracks", "factory", "airfield"]
+const LOOKOUT_SIGHT := 19
+const PRODUCERS := ["barracks", "factory", "airfield", "airport"]
+const AIRFIELD_BAYS := 3
+# Offsets in ground cells, shared by the apron markings and aircraft movement.
+const BAY_OFFSET := Vector2(1.86, .56)
+const RUNWAY_END := Vector2(2.45, 1.90)
 const PLANES := ["jet", "transport"]
 const FLYERS := ["drone", "jet", "transport"]
 const NAMES := {
+	"skywatch": "Skywatch",
+	"thermal": "Geothermal works",
+	"exchange": "Trade exchange",
+	"inn": "Roadside inn",
+	"warehouse": "Warehouse",
+	"hall": "Town hall",
+	"hospital": "Hospital",
+	"airport": "Regional airport",
+	"depot": "Bridge depot",
 	"medic": "Medic",
 	"pathfinder": "Pathfinder",
 	"guard": "Shield guard",
@@ -96,6 +147,9 @@ const NAMES := {
 	"rich": "Rich ore"
 }
 const REQUIRE := {
+	"skywatch": ["ops", "radar"],
+	"thermal": ["ops"],
+	"exchange": ["ops"],
 	"medic": ["barracks"],
 	"pathfinder": ["barracks"],
 	"guard": ["barracks"],
@@ -122,14 +176,20 @@ const REQUIRE := {
 	"carrier": ["factory", "ops"]
 }
 const TIPS := {
+	"skywatch": "Full map vision while powered  /  65 power",
+	"thermal": "250 power  /  Keeps production at full speed",
+	"exchange": "25% more ore income  /  25 power",
+	"hospital": "Heals nearby troops once captured",
+	"airport": "Set a squad drop point every 90 seconds",
+	"depot": "Send an engineer to restore the crossing",
 	"medic": "Heals a nearby wounded soldier",
 	"pathfinder": "Fast scout with long sight",
 	"guard": "Durable front line infantry",
 	"bunker": "Durable defence against ground units",
 	"skyguard": "Airborne targets only  /  15 power",
-	"lookout": "Reveals terrain within 19 cells",
+	"lookout": "Reveals nearby terrain",
 	"radar": "Long-range vision and radar contacts  /  20 power",
-	"airfield": "Build aircraft in the Air tab  /  30 power",
+	"airfield": "Three aircraft bays  /  30 power",
 	"jet": "Select a target for a sortie  /  D recalls",
 	"transport": "Lands on open ground  /  D unloads four troops",
 	"power": "+100 power at full health",
@@ -157,6 +217,9 @@ const ORE_LOAD := {"ore": 400, "rich": 800}
 const ORE_RESERVE := {"ore": 4 * ORE_LOAD.ore, "rich": 8 * ORE_LOAD.rich}
 const ORE_REGROW_SECONDS := 4
 const COST := {
+	"skywatch": 2100,
+	"thermal": 1750,
+	"exchange": 1600,
 	"medic": 300,
 	"pathfinder": 225,
 	"guard": 375,
@@ -183,6 +246,9 @@ const COST := {
 	"carrier": 1200
 }
 const SECONDS := {
+	"skywatch": 35,
+	"thermal": 30,
+	"exchange": 28,
 	"medic": 10,
 	"pathfinder": 8,
 	"guard": 13,
@@ -209,6 +275,8 @@ const SECONDS := {
 	"carrier": 30
 }
 const DEMAND := {
+	"skywatch": 65,
+	"exchange": 25,
 	"skyguard": 15,
 	"radar": 20,
 	"airfield": 30,
@@ -219,11 +287,20 @@ const DEMAND := {
 	"post": 5
 }
 const SIZE := {
+	"skywatch": Vector2i(3, 3),
+	"thermal": Vector2i(3, 3),
+	"exchange": Vector2i(3, 3),
+	"inn": Vector2i(2, 2),
+	"hall": Vector2i(3, 3),
+	"warehouse": Vector2i(3, 3),
+	"airport": Vector2i(3, 3),
+	"hospital": Vector2i(3, 3),
+	"depot": Vector2i(2, 2),
 	"bunker": Vector2i.ONE,
 	"lookout": Vector2i.ONE,
 	"skyguard": Vector2i.ONE,
 	"radar": Vector2i(2, 2),
-	"airfield": Vector2i(4, 3),
+	"airfield": Vector2i(6, 5),
 	"hq": Vector2i(3, 3),
 	"factory": Vector2i(3, 3),
 	"refinery": Vector2i(3, 2),
@@ -236,9 +313,15 @@ const SIZE := {
 	"substation": Vector2i(2, 2),
 	"pump": Vector2i(2, 2)
 }
-const SITES := ["pump", "workshop", "substation"]
+const SITES := ["pump", "workshop", "substation", "hospital", "airport"]
 const VEHICLES := ["miner", "scout", "armour", "carrier", "mcv"]
 const HEALTH := {
+	"skywatch": 1050,
+	"thermal": 1600,
+	"exchange": 1200,
+	"inn": 680,
+	"hall": 950,
+	"warehouse": 820,
 	"medic": 85,
 	"pathfinder": 80,
 	"guard": 245,
@@ -309,7 +392,15 @@ const RANGE := {
 }
 
 
+static func defence_radius(kind: String) -> float:
+	if kind == "lookout":
+		return LOOKOUT_SIGHT
+	return RANGE.get(kind, 0.) if kind in DEFENCES else 0.
+
+
 static func tab(kind: String) -> int:
+	if kind in LANDMARKS.values():
+		return 0
 	for i in ITEMS.size():
 		if kind in ITEMS[i]:
 			return i

@@ -1,25 +1,32 @@
 # World on Edge
 
-Play a one-on-one skirmish against the computer on North Pass, Port Kestrel or Copper Basin. Pick any pairing of the US, Germany, the UK, Russia, China, North Korea and Mexico. Each has a different ability. The alliances and scenarios are fictional.
+Play a one-on-one skirmish against the computer on five maps. North Pass, Port Kestrel and Copper Basin are 100 × 100 cells. For more room, use the map arrows in **Skirmish** to choose **Twin Rivers** (160 × 160) or **Frostline** (200 × 200). Pick any pairing of the US, Germany, the UK, Russia, China, North Korea and Mexico. Each has a different ability. The alliances and scenarios are fictional.
 
 ## Start playing
 
 Open `project.godot` in Godot 4.7.2 and press **F5** to run the project. For a desktop release, extract the archive and follow `START-HERE.txt`. The game runs offline. Press **F11** for fullscreen or **F10** during a match to see the frame rate.
 
 1. Choose **Skirmish** and **Start skirmish**. The first match defaults to the US against Russia on North Pass. Choose Relaxed for a longer opening.
-2. Both sides start with **7,000 credits**. Press **D** to deploy. Click **Power plant**, wait for it to finish, then click the same portrait and left-click a green footprint on the map.
+2. By default both sides start with **7,000 credits**. Press **D** to deploy. Click **Power plant**, wait for it to finish, then click the same portrait and left-click a green footprint on the map.
 3. Add a refinery near the copper ore to start automatic deliveries. Build barracks, then press **A** or click **Special ability** under the minimap. Hover for the effect. The panel shows missing requirements and the two-minute cooldown. Build a war factory when you have both. Add a second power plant to support radar and aircraft.
 4. An unclaimed oil pump sits near each base. Select an engineer and right-click a pump to capture it. Hold it for four uninterrupted seconds to complete the capture. Each captured pump pays **50 credits every five seconds** until the opponent takes it. Workshops repair nearby vehicles and substations supply power. A full miner delivers **400 credits** from regular ore or **800** from rich ore. Regular fields replenish one load every four seconds, up to four loads. Train a second miner at the war factory to fund several queues at once. Miners automatically seek reachable ore across the map, even beyond explored ground. Right-click a deposit with a miner selected to prioritise it.
-5. Train medics, pathfinders and shield guards under **E Units**. Use **W Sites** for bunkers, sky guards and watchtowers. You can build the **Radar station** after barracks and the **Airfield** after the war factory. Powered radar shows enemy contacts in sight. The map always accepts orders.
-6. Open **Y Air** to build a drone, strike jet or airlifter. Send a jet to a target and it returns to service automatically. Select troops and right-click a parked airlifter to board. Fly to open ground and press **D** after landing to unload.
-7. Protect your HQ and destroy the opposing one to win. If a construction vehicle is still undeployed, it counts as its owner's HQ.
+5. Train medics, pathfinders and shield guards under **E Units**. Use **W Sites** for bunkers, sky guards and watchtowers. Place, hover over or select a defence to see its coverage in cells. A watchtower shows sight range. You can build the **Radar station** after barracks and the **Airfield** after the war factory. Powered radar shows enemy contacts in sight. The map always accepts orders.
+6. Open **Y Air** to build a drone, strike jet or airlifter. Each 6 × 5 airfield has three bays shared by jets and airlifters. Drones use no bays. A jet returns to its bay for service after a sortie. Press **D** to recall it early or right-click the home airfield to bring a plane back. Select troops and right-click a parked airlifter to board. Fly to open ground and press **D** after landing to unload.
+7. In the default mode, protect your HQ and destroy the opposing one to win. If a construction vehicle is still undeployed, it counts as its owner's HQ.
+
+## What to try in skirmish
+
+- The **red diamond** marks the enemy start. The minimap shows buildings near it from the opening seconds. For live vision across the whole map, play a NATO country, build a radar station and operations centre, then choose **Skywatch** under **Q Base**. Keep 65 power spare.
+- The **Eastern Pact** gets **Geothermal works** for 250 power and full production speed during shortages. **Mexico** gets **Trade exchange** for 25% more credits per ore delivery. Both unlock with the operations centre.
+- **Right-click an inn, warehouse or town hall** with infantry, shield guards or pathfinders to occupy it. Select the building and press **D** to evacuate. An engineer can restore a damaged building, capture a hospital or airport, take over key enemy buildings or open an extra bridge on Port Kestrel or Twin Rivers.
+- For a faster opening, choose **Match Rules → Convoy**. Try alternate victory conditions, supply crates and different starting funds. With repacking enabled, select the HQ and press **D** to move it as a construction vehicle.
 
 **Veterancy** rewards keeping individual troops, combat vehicles and jets alive. Destroy an enemy unit or armed defence to earn Veteran (+20% damage). Three kills in total earn Elite (+40% damage). One or two chevrons show the rank. Select a unit to see its progress. Both sides use the same rules, and new recruits start as Rookies.
 
 | Input | Action |
 | --- | --- |
 | Left click, left drag, Shift + left click | Select, box select or toggle units. Click open ground to clear the selection |
-| Select barracks, factory or airfield, then left-click open ground | Set or move the rally flag. Newly produced units gather there. Use **Clear rally** to reset |
+| Select barracks, factory, airfield or captured airport, then left-click open ground | Set or move the rally flag. New units gather there. An airport drops reinforcements on explored ground. Use **Clear rally** to reset |
 | Right click | Move, interact, attack or set a rally point. Cancels an active placement or route preview |
 | Middle drag, arrows, wheel | Pan or zoom at the pointer |
 | A | Activate your national ability. China then places a refinery near a miner |
@@ -31,7 +38,7 @@ Open `project.godot` in Godot 4.7.2 and press **F5** to run the project. For a d
 | Z or Route, click points, Enter or GO | Plot a numbered route on the field or minimap. Backspace undoes a point and Esc cancels. You can also hold Z and release to send |
 | Shift + right click ground or minimap | Append a waypoint to the current move order |
 | Minimap | Left-click or drag to navigate. Right-click to send selected units |
-| D / S / G / X | Deploy, unload or recall a jet / stop / hold position / scatter |
+| D / S / G / X | Deploy, repack, evacuate, unload or recall a jet / stop / hold position / scatter |
 | H / Space / F | Home, latest alert, follow selection |
 | K / L | Repair or sell a building |
 | Esc | Pause, change the mix, restart or surrender |

@@ -30,11 +30,16 @@ func _init(owner: int, difficulty: int) -> void:
 func build(sim, b: Base, key: String, index: int) -> void:
 	for i in OFFSETS.size():
 		var offset: Vector2i = OFFSETS[(i + index) % OFFSETS.size()]
-		if b.home.x < 50:
+		if b.home.x < sim.field.size / 2:
 			offset = -offset
 		for shift: Vector2i in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
 			if sim.place(side, key, b.home + offset + shift):
 				return
+	# Look beyond the initial construction ring once the base fills up.
+	for offset: Vector2i in OFFSETS:
+		var corner := b.home + offset * 2
+		if sim.place(side, key, corner):
+			return
 
 
 func think(sim) -> void:
@@ -51,14 +56,30 @@ func think(sim) -> void:
 	var deposits := []
 	var threats := []
 	var fields := []
+	var shelter: E
+	var occupied := false
+	var objective: E
 	for u: E in sim.entities.values():
-		if u.site and u.side != side:
+		if u.garrison:
+			if u.side == side:
+				occupied = true
+			elif (
+				u.side == -1
+				and u.hp > u.max_hp * C.EVACUATE_AT
+				and (not shelter or u.distance(b.home) < shelter.distance(b.home))
+			):
+				shelter = u
+		if u.side == 1 - side and sim.rules.is_objective(u):
+			if u.kind in ["hq", "mcv"] or not objective:
+				objective = u
+		if u.site and u.side != side and (u.kind != "depot" or u.side == -1):
 			fields.append(u)
 		if u.kind == "rich" and u.cargo > 0 and u.seen[side]:
 			deposits.append(u)
 		if (
 			u.side == 1 - side
 			and not u.site
+			and not u.aboard
 			and sim.visible(side, u.cell())
 			and u.pos.distance_to(Vector2(b.home)) < 15
 		):
@@ -73,7 +94,7 @@ func think(sim) -> void:
 			army.append(u)
 	var item := b.ready(0)
 	if item:
-		build(sim, b, item, PLAN.find(item))
+		build(sim, b, item, maxi(0, PLAN.find(item)))
 	if not b.current(0):
 		var need := {}
 		for kind in PLAN:
@@ -82,13 +103,21 @@ func think(sim) -> void:
 				if b.missing(kind) == "":
 					b.queue(kind)
 				break
+		if b.has("ops") and not b.current(0) and not b.has(b.landmark) and b.cash >= 700:
+			if b.supply - b.demand < C.DEMAND.get(b.landmark, 0):
+				b.queue("power")
+			else:
+				b.queue(b.landmark)
 	elif b.missing(b.current(0).kind) != "":
-		b.click(b.current(0).kind, true)
-		b.click(b.current(0).kind, true)
+		var blocked: String = b.current(0).kind
+		if b.click(blocked, true) == "hold":
+			b.click(blocked, true)
 	if b.ready(1):
 		build(sim, b, b.ready(1), 6 if b.ready(1) == "airfield" else 3)
 	elif b.has("ops") and not b.current(1):
-		if not b.has("airfield") and b.cash > 450:
+		if b.landmark == "skywatch" and not b.has("radar") and b.cash > 300:
+			b.queue("radar")
+		elif not b.has("airfield") and b.cash > 450:
 			b.queue("airfield")
 		elif not b.has("bunker") and b.cash > 850:
 			b.queue("bunker")
@@ -115,7 +144,7 @@ func think(sim) -> void:
 			if not best or site.pos.distance_to(unit.pos) < best.pos.distance_to(unit.pos):
 				best = site
 		if best:
-			sim.order(unit, "capture", best.cell(), best.id)
+			sim.order(unit, "bridge" if best.kind == "depot" else "capture", best.cell(), best.id)
 			fields.erase(best)
 	var miner: E = sim.find(side, "miner")
 	if miner and deposits and b.counts.get("miner", 0) >= 2:
@@ -129,10 +158,26 @@ func think(sim) -> void:
 			sim.ability(side)
 	var attack: bool = sim.tick >= push and army.size() >= [4, 4, 3][level]
 	var goal: Vector2i = sim.field.mirror(b.home)
+	if (
+		objective
+		and (
+			sim.visible(side, objective.cell())
+			or (not objective.mobile and objective.seen[side])
+			or sim.rules.reveal_survivors(sim.players[1 - side])
+		)
+	):
+		goal = objective.cell()
+	if shelter and not occupied and not attack and not threats and army.size() >= 3 and sim.tick < push:
+		for troop: E in army:
+			if troop.kind in C.OCCUPANTS and troop.action == "idle":
+				sim.order(troop, "garrison", shelter.cell(), shelter.id)
+				break
 	for jet: E in jets:
 		if jet.action == "idle":
 			sim.order(jet, "advance", threats[0].cell() if threats else goal)
 	for u: E in army:
+		if u.action == "garrison" and not threats:
+			continue
 		if threats and u.pos.distance_to(Vector2(b.home)) < 22:
 			sim.order(u, "advance", threats[0].cell())
 		elif attack or (sim.tick > push and u.action == "idle"):

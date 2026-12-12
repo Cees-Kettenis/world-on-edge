@@ -4,11 +4,14 @@ const C = preload("res://game/catalog.gd")
 const Field = preload("res://game/simulation/field.gd")
 const E = preload("res://game/simulation/entity.gd")
 const Base = preload("res://game/simulation/base.gd")
+const Settlements = preload("res://game/simulation/settlements.gd")
 const Flight = preload("res://game/simulation/flight.gd")
 const Bot = preload("res://game/simulation/bot.gd")
 const HZ := 20
 signal message(sound: String, caption: String, point: Vector2)
 signal hit(source: E, to: Vector2, victim: E)
+var enemy_start: Vector2i
+var rules := preload("res://game/simulation/skirmish_rules.gd").new()
 var field: Field
 var players: Array[Base]
 var entities: Dictionary[int,E] = {}
@@ -23,17 +26,18 @@ var traffic := {}
 var power_alert := [false, false]
 
 
-func _init(map: int, player: int, opponent: int, level: int, swap := false) -> void:
+func _init(map: int, player: int, opponent: int, level: int, swap := false, options := {}) -> void:
 	field = Field.new(map)
-	var a := Field.mirror(Field.START) if swap else Field.START
-	players = [Base.new(0, player, a), Base.new(1, opponent, Field.mirror(a))]
+	var a := field.mirror(field.spawn) if swap else field.spawn
+	players = [Base.new(0, player, a), Base.new(1, opponent, field.mirror(a))]
+	enemy_start = players[1].home
 	for p in field.landmarks:
 		add(field.landmarks[p], -1, p)
 	for side in 2:
-		vision[side].resize(10000)
-		known[side].resize(10000)
+		vision[side].resize(field.terrain.size())
+		known[side].resize(field.terrain.size())
 		add("mcv", side, players[side].home)
-		players[side].refresh(entities.values())
+	rules.setup(self, options)
 	if level >= 0:
 		bots.append(Bot.new(1, level))
 	update_vision()
@@ -50,7 +54,7 @@ func add(kind: String, side: int, cell: Vector2i) -> E:
 	entities[u.id] = u
 	if not u.mobile and not u.deposit:
 		field.block(u.bounds, true)
-		if not u.site:
+		if not u.site and not u.garrison:
 			u.placed_tick = tick
 	return u
 
@@ -58,6 +62,13 @@ func add(kind: String, side: int, cell: Vector2i) -> E:
 func remove(u: E) -> void:
 	if not u.mobile and not u.deposit:
 		field.block(u.bounds, false)
+	if u.garrison:
+		unload(u)
+	if u.aboard and entities.has(u.aboard):
+		var host: E = entities[u.aboard]
+		host.passengers.erase(u.id)
+		if host.garrison and host.passengers.is_empty():
+			host.side = -1
 	for passenger in u.passengers:
 		entities.erase(passenger)
 	entities.erase(u.id)
@@ -73,29 +84,42 @@ func find(side: int, kind: String) -> E:
 
 
 func visible(side: int, p: Vector2i) -> bool:
-	return Field.BOUNDS.has_point(p) and vision[side][p.x + p.y * 100] > 0
+	return field.bounds.has_point(p) and vision[side][p.x + p.y * field.size] > 0
 
 
 func update_vision() -> void:
 	for s in 2:
-		vision[s].fill(0)
+		vision[s].fill(1 if players[s].skywatch_online() else 0)
+		if players[s].skywatch_online():
+			known[s].fill(1)
 	var all := entities.values()
 	for u: E in all:
-		if u.side < 0 or u.aboard:
+		if u.side < 0 or u.aboard or players[u.side].skywatch_online():
 			continue
 		var c := u.cell()
 		var r := 28 if u.kind == "radar" and players[u.side].radar_online() else int(u.sight)
 		var v: PackedByteArray = vision[u.side]
 		var k: PackedByteArray = known[u.side]
-		for y in range(maxi(c.y - r, 0), mini(c.y + r + 1, 100)):
+		for y in range(maxi(c.y - r, 0), mini(c.y + r + 1, field.size)):
 			var dx := int(sqrt(r * r - (y - c.y) * (y - c.y)))
-			for x in range(maxi(c.x - dx, 0), mini(c.x + dx + 1, 100)):
-				v[y * 100 + x] = 1
-				k[y * 100 + x] = 1
+			for x in range(maxi(c.x - dx, 0), mini(c.x + dx + 1, field.size)):
+				v[y * field.size + x] = 1
+				k[y * field.size + x] = 1
 	for u: E in all:
 		for s in 2:
 			if visible(s, u.cell()):
 				u.seen[s] = true
+
+
+func repack(side: int) -> E:
+	var hq := find(side, "hq")
+	if not hq or not rules.repack:
+		return null
+	remove(hq)
+	var vehicle := add("mcv", side, hq.cell())
+	vehicle.hp *= hq.hp / hq.max_hp
+	players[side].refresh(entities.values())
+	return vehicle
 
 
 func deploy(side: int) -> bool:
@@ -140,7 +164,7 @@ func can_place(side: int, kind: String, p: Vector2i, modular := false) -> bool:
 		if modular:
 			if u.kind == "miner" and rect.grow(4).has_point(u.cell()):
 				nearby = true
-		elif not u.mobile and not u.free_build and not u.site and u.kind not in C.DEFENCES:
+		elif not u.mobile and not u.free_build and not u.site and not u.garrison and u.kind not in C.DEFENCES:
 			if u.bounds.grow(reach + 1).intersects(rect):
 				nearby = true
 	return nearby
@@ -181,8 +205,17 @@ func place(side: int, kind: String, p: Vector2i, modular := false) -> bool:
 func set_rally(source: E, point: Vector2i) -> bool:
 	if source.kind not in C.PRODUCERS and source.kind != "hq":
 		return false
-	if not Field.BOUNDS.has_point(point):
+	if not field.bounds.has_point(point):
 		return false
+	if source.kind == "airport":
+		if (
+			source.side < 0
+			or not known[source.side][point.y * field.size + point.x]
+			or not field.is_clear(point)
+		):
+			return false
+		source.rally = point
+		return true
 	if source.kind != "airfield":
 		var door := Vector2i(source.cell().x, source.bounds.end.y)
 		if not field.is_clear(point) or field.route(field.near(door, {}, 2), point).is_empty():
@@ -196,11 +229,29 @@ func set_rally(source: E, point: Vector2i) -> bool:
 
 
 func spawn(source: E, kind: String) -> E:
+	if kind in C.PLANES:
+		var bay := Flight.free_bay(self, source)
+		if bay < 0:
+			return null
+		var plane := add(kind, source.side, source.cell())
+		plane.home_id = source.id
+		plane.bay = bay
+		plane.pos = Flight.stand(source, bay)
+		plane.previous = plane.pos
+		plane.heading = -PI / 2
+		plane.previous_heading = plane.heading
+		if source.rally.x >= 0:
+			order(plane, "move", source.rally)
+		return plane
 	var busy := {}
 	for u: E in entities.values():
 		if u.mobile and not u.aboard:
 			busy[u.cell()] = true
 	# Spread new units over connected cells. Never dispatch through a closed wall.
+	if source.kind == "airport" and source.rally.x >= 0:
+		var landing := field.near(source.rally, busy, 3)
+		if landing.x >= 0:
+			return add(kind, source.side, landing)
 	var door := Vector2i(source.cell().x, source.bounds.end.y)
 	var cell := Vector2i(-1, -1)
 	for radius in range(5):
@@ -217,9 +268,7 @@ func spawn(source: E, kind: String) -> E:
 	if cell.x < 0:
 		return null
 	var unit := add(kind, source.side, cell)
-	if kind in C.PLANES:
-		unit.home_id = source.id
-	if source.rally.x >= 0:
+	if source.rally.x >= 0 and source.kind != "airport":
 		var dest := source.rally
 		if kind not in C.FLYERS:
 			# Let a group gather around the flag without piling onto the first arrival.
@@ -237,6 +286,8 @@ func produce(side: int, kind: String) -> bool:
 	var producer: E
 	for u: E in entities.values():
 		if u.side == side and u.kind == C.REQUIRE[kind][0] and u.hp > 0:
+			if kind in C.PLANES and Flight.free_bay(self, u) < 0:
+				continue
 			if not producer or u.rally.x >= 0:
 				producer = u
 	if not producer:
@@ -296,7 +347,7 @@ func ability(side: int) -> bool:
 
 
 func sell(side: int, u: E) -> bool:
-	if u.side != side or u.mobile or u.site or u.kind == "hq" or not entities.has(u.id):
+	if u.side != side or u.mobile or u.site or u.garrison or u.kind == "hq" or not entities.has(u.id):
 		return false
 	if not u.free_build:
 		players[side].cash += int(C.COST[u.kind] / 2)
@@ -311,12 +362,23 @@ func order(u: E, action: String, p: Vector2i, target := 0) -> void:
 	if u.kind == "jet" and u.rounds == 0:
 		Flight.recall(self, u)
 		return
+	if u.kind in C.PLANES and entities.has(u.home_id) and u.altitude == 0:
+		var home: E = entities[u.home_id]
+		if home.bounds.has_point(u.cell()):
+			u.taxi_out = true
 	u.stop()
 	if u.kind == "miner":
 		u.field_id = 0
 	u.action = action
 	u.target = target
 	travel(u, p)
+
+
+func docked_at(transport: E) -> E:
+	if not transport or transport.kind != "transport" or transport.action != "idle":
+		return null
+	var home: E = entities.get(transport.home_id)
+	return home if home and home.bounds.has_point(transport.cell()) else null
 
 
 func travel(u: E, p: Vector2i) -> void:
@@ -327,6 +389,20 @@ func travel(u: E, p: Vector2i) -> void:
 		u.route = PackedVector2Array([Vector2(p)])
 		return
 	var end := p
+	if u.action in ["capture", "restore", "garrison", "takeover", "bridge"] and entities.has(u.target):
+		u.route = field.approach(u.cell(), entities[u.target].bounds, INF)
+		if u.route.is_empty():
+			notice(u.side, "blocked", "No route to building", u.pos)
+			u.stop()
+		else:
+			u.cursor = 1 if u.route.size() > 1 else 0
+		return
+	if u.action == "board":
+		var home := docked_at(entities.get(u.target))
+		if home:
+			u.route = field.approach(u.cell(), home.bounds, INF)
+			u.cursor = 1 if u.route.size() > 1 else 0
+			return
 	if not field.is_clear(end):
 		var best := INF
 		for y in range(-2, 3):
@@ -351,6 +427,7 @@ func send_group(ids: Array, p: Vector2i, action: String, target: E = null, appen
 		if dest.x < 0:
 			continue
 		used[dest] = true
+		var interaction := Settlements.action(u, target)
 		if append and u.action in ["move", "advance", "force"] and u.destination.x >= 0:
 			u.waypoints.append(dest)
 		elif action == "suppress" and C.DAMAGE.has(u.kind):
@@ -362,8 +439,11 @@ func send_group(ids: Array, p: Vector2i, action: String, target: E = null, appen
 		elif target and target.deposit and u.kind == "miner":
 			u.field_id = target.id
 			work(u)
-		elif target and target.site and target.side != 0 and u.kind == "engineer":
-			order(u, "capture", p, target.id)
+		elif interaction:
+			order(u, interaction, p, target.id)
+		elif target and target.id == u.home_id and u.kind in C.PLANES:
+			if u.action != "service" and not target.bounds.has_point(u.cell()):
+				Flight.recall(self, u)
 		elif target and target.side == 0 and target.kind == "refinery" and u.kind == "miner":
 			work(u, target)
 		elif target and target.side == 0 and target.kind in ["carrier", "transport"] and u.kind in C.ITEMS[2]:
@@ -379,8 +459,11 @@ func unload(u: E) -> void:
 		notice(u.side, "", "Land before unloading", u.pos)
 		return
 	traffic[u.cell()] = u.id
+	for other: E in entities.values():
+		if other.mobile and not other.aboard and other.altitude == 0:
+			traffic[other.cell()] = other.id
 	for id in u.passengers.duplicate():
-		var exit := field.near(u.cell(), traffic, 3)
+		var exit := field.near(u.cell(), traffic, field.size if u.garrison else 3)
 		if exit.x < 0:
 			break
 		var passenger: E = entities[id]
@@ -389,6 +472,9 @@ func unload(u: E) -> void:
 		passenger.previous = passenger.pos
 		u.passengers.erase(id)
 		traffic[exit] = id
+	if u.garrison and u.passengers.is_empty():
+		u.side = -1
+		u.repairing = false
 
 
 func work(u: E, drop_off: E = null) -> void:
@@ -398,7 +484,7 @@ func work(u: E, drop_off: E = null) -> void:
 	var route := PackedVector2Array()
 	var best := INF
 	# Ore locations are known to miners. Choosing a field never reveals fog.
-	if preferred and preferred.hp > 0 and (not mine or preferred.cargo > 0):
+	if preferred and preferred.hp > 0 and (preferred.cargo > 0 if mine else preferred.side == u.side):
 		route = field.approach(u.cell(), preferred.bounds, INF)
 		if not route.is_empty():
 			chosen = preferred
@@ -456,24 +542,15 @@ func interact(u: E, t: E) -> void:
 			if b.bonus and value >= C.ORE_LOAD.ore:
 				b.bonus -= 1
 				value += 200
+			if b.has("exchange") and b.supply >= b.demand:
+				value += value / 4
 			b.cash += value
 			b.earned += value
 			u.cargo = 0
 			notice(u.side, "cash", "", t.pos)
 			work(u)
-		"capture":
-			if t.side == u.side:
-				u.stop()
-				return
-			u.timer += 1
-			if u.timer >= 4 * HZ:
-				var old := t.side
-				t.side = u.side
-				t.captured_tick = tick
-				players[u.side].captured += 1
-				notice(old, "lost", "Site lost", t.pos)
-				notice(u.side, "capture", C.NAMES[t.kind] + " captured", t.pos)
-				u.hp = 0
+		"capture", "garrison", "restore", "takeover", "bridge":
+			Settlements.enter(self, u, t)
 		"board":
 			if t.passengers.size() < 4 and (t.kind != "transport" or t.action == "idle"):
 				t.passengers.append(u.id)
@@ -516,7 +593,7 @@ func fire(u: E, all: Array) -> bool:
 	if not C.DAMAGE.has(u.kind) or u.action == "force":
 		return false
 	var victim: E
-	var best: float = C.RANGE[u.kind]
+	var best: float = C.GARRISON_RANGE if u.aboard else C.RANGE[u.kind]
 	var explicit: E = entities.get(u.target)
 	if u.action == "suppress":
 		var aim := Vector2(u.destination)
@@ -537,6 +614,7 @@ func fire(u: E, all: Array) -> bool:
 		u.action == "attack"
 		and explicit
 		and explicit.hp > 0
+		and explicit.side == 1 - u.side
 		and visible(u.side, explicit.cell())
 		and explicit.distance(u.pos) <= best
 	):
@@ -560,7 +638,10 @@ func fire(u: E, all: Array) -> bool:
 		start_shot(u, victim.pos)
 		victim.hp -= u.damage()
 		victim.last_hit = tick
-		if victim.action == "capture":
+		if victim.garrison and victim.hp <= victim.max_hp * C.EVACUATE_AT:
+			notice(victim.side, "lost", "Garrison evacuated", victim.pos)
+			unload(victim)
+		if victim.action in ["capture", "takeover"]:
 			victim.timer = 0
 		if victim.side == 0 and not victim.mobile and tick - last_alert > 120:
 			last_alert = tick
@@ -584,17 +665,27 @@ func move(u: E) -> void:
 		else:
 			u.stop()
 		return
+	if u.action == "attack" and t and t.side != 1 - u.side:
+		u.stop()
+		return
 	if u.action == "waiting":
 		if u.path_revision != field.revision or tick % 40 == u.id % 40:
 			work(u)
+		return
+	if u.action == "unload" and t.side != u.side:
+		work(u)
 		return
 	if u.action == "mine" and t.cargo <= 0:
 		work(u)
 		return
 	if t:
+		var dock := docked_at(t) if u.action == "board" else null
 		if u.action == "attack" and not visible(u.side, t.cell()):
 			u.target = 0
 			u.action = "advance"
+		elif dock and dock.distance(u.pos) <= 1.55:
+			interact(u, t)
+			return
 		elif t.distance(u.pos) <= (2.1 if u.action == "escort" else 1.55) and u.action != "attack":
 			interact(u, t)
 			return
@@ -629,9 +720,16 @@ func move(u: E) -> void:
 			desired = minf(desired, sqrt(10. * speed * u.pos.distance_to(goal)))
 		u.ground_speed = move_toward(u.ground_speed, desired, speed * .24)
 		speed = minf(u.ground_speed, desired)
-	var next := u.pos.move_toward(goal, speed / HZ)
+	# Spend the full tick's distance on straight runs instead of pausing at
+	# each tile centre. Keep turns on the path accepted by the navigation grid.
+	var budget := speed / HZ
+	var next := u.pos.move_toward(goal, budget)
 	if next == goal:
 		u.cursor += 1
+		if u.cursor < u.route.size():
+			var following := u.route[u.cursor]
+			if u.pos.direction_to(goal).dot(goal.direction_to(following)) > .99:
+				next = goal.move_toward(following, maxf(0., budget - u.pos.distance_to(goal)))
 	if next != u.pos:
 		u.heading = rotate_toward(u.heading, (next - u.pos).angle(), .54 if u.kind in C.VEHICLES else 1.1)
 		u.stride += u.pos.distance_to(next)
@@ -642,8 +740,6 @@ func step() -> void:
 	if winner != -1:
 		return
 	tick += 1
-	if tick % 5 == 1:
-		update_vision()
 	for bot in bots:
 		bot.think(self)
 	var all := entities.values()
@@ -654,8 +750,12 @@ func step() -> void:
 			power_alert[b.side] = low
 			notice(b.side, "low" if low else "restored", "Low power" if low else "Grid restored")
 		b.advance(self)
+	if tick % 5 == 1:
+		update_vision()
 	traffic.clear()
 	for u: E in all:
+		u.last_step = u.pos - u.previous
+		u.previous_bank = u.bank
 		u.previous = u.pos
 		u.previous_heading = u.heading
 		u.previous_altitude = u.altitude
@@ -663,6 +763,10 @@ func step() -> void:
 			u.cargo = mini(u.cargo + C.ORE_LOAD.ore, C.ORE_RESERVE.ore)
 		if u.side < 0 or u.hp <= 0 or u.aboard:
 			continue
+		if u.drop_tick >= 0:
+			if tick - u.drop_tick < 24:
+				continue
+			u.drop_tick = -1
 		if u.kind == "pump":
 			var held := tick - u.captured_tick
 			if held > 0 and held % Base.OIL_INTERVAL == 0:
@@ -673,6 +777,9 @@ func step() -> void:
 			players[u.side].cash -= 2
 			u.hp = minf(u.hp + 8, u.max_hp)
 			u.repairing = u.hp < u.max_hp
+		if u.garrison or u.kind in ["hospital", "airport"]:
+			Settlements.update(self, u, all)
+			continue
 		if u.kind == "medic" and tick % HZ == u.id % HZ:
 			heal(u, all)
 		if u.kind == "workshop" and tick % 20 == 0:
@@ -696,7 +803,7 @@ func step() -> void:
 			move(u)
 		if u.previous == u.pos:
 			u.ground_speed = 0.
-		if u.mobile and u.altitude == 0:
+		if u.mobile and not u.aboard and u.altitude == 0:
 			var other: E = entities.get(traffic.get(u.cell(), 0))
 			if other and u.pos.distance_to(other.pos) < .58:
 				var offset := u.pos - other.pos
@@ -708,6 +815,7 @@ func step() -> void:
 			traffic[u.cell()] = u.id
 	for u: E in all:
 		if u.hp <= 0:
-			if u.kind in ["hq", "mcv"]:
+			if rules.victory == 0 and u.kind in ["hq", "mcv"]:
 				winner = 1 - u.side if winner == -1 else 2
 			remove(u)
+	rules.update(self)

@@ -1,4 +1,6 @@
 extends "res://game/ui/panel.gd"
+const Rules = preload("res://game/simulation/skirmish_rules.gd")
+var show_rules := false
 const CHART = preload("res://assets/chart.png")
 const Field = preload("res://game/simulation/field.gd")
 signal launch
@@ -9,7 +11,7 @@ var preview_index := 0
 const RADIO_TESTS := [
 	"welcome", "units/infantry_ready", "units/engineer_ready", "units/armour_ready", "units/jet_ready"
 ]
-var fields := [Field.new(0), Field.new(1), Field.new(2)]
+var preview: Field
 
 
 func _ready() -> void:
@@ -118,37 +120,51 @@ func draw_settings() -> void:
 
 func draw_setup() -> void:
 	surface(Rect2(100, 183, 654, 642), Color(BG, .96), 17, LINE, true)
-	var f: Field = fields[options.map]
-	label(C.MAPS[f.index][0].to_upper(), 144, 240, 37, TEXT, true)
+	if not preview or preview.index != options.map:
+		preview = Field.new(options.map)
+	var f := preview
+	var scale_px := 460.0 / f.size
+	label(C.MAPS[f.index].name.to_upper(), 144, 240, 37, TEXT, true)
+	label("%d × %d" % [f.size, f.size], 445, 236, 22, GREEN, true, 120, HORIZONTAL_ALIGNMENT_RIGHT)
 	button("left", "<", 584, 202, 54, 46)
 	button("right", ">", 651, 202, 54, 46)
 	var origin := Vector2(196, 270)
-	box(196, 270, 460, 460, Color.hex((C.MAPS[f.index][3] << 8) | 255).darkened(.28))
-	for y in 100:
-		for x in 100:
+	box(196, 270, 460, 460, Color.hex((C.MAPS[f.index].earth << 8) | 255).darkened(.28))
+	for y in f.size:
+		for x in f.size:
 			var terrain := f.at(Vector2i(x, y))
 			if terrain:
 				draw_rect(
-					Rect2(origin + Vector2(x, y) * 4.6, Vector2.ONE * 4.8),
+					Rect2(origin + Vector2(x, y) * scale_px, Vector2.ONE * (scale_px + .2)),
 					[BG, Color("303e41"), Color("18516b"), DIM][terrain]
 				)
+	var compact := f.size > 100
 	for p in f.landmarks:
-		var pt := origin + Vector2(p) * 4.6
+		var pt := origin + Vector2(p) * scale_px
 		var id: String = f.landmarks[p]
-		if id in ["rich", "ore"]:
+		if id in C.GARRISONS:
+			box(pt.x - 3, pt.y - 3, 6, 6, Color("ccdae0"))
+		elif id in ["rich", "ore"]:
 			draw_circle(pt, 10 if id == "rich" else 7, Color("f8c359"))
 		else:
-			draw_circle(pt, 13, TEXT)
-			label(id[0].to_upper(), pt.x - 6, pt.y + 7, 20, INK, true)
+			draw_circle(pt, 10 if compact else 13, TEXT)
+			label(
+				id[0].to_upper(),
+				pt.x - 11,
+				pt.y + (5 if compact else 7),
+				15 if compact else 20,
+				INK,
+				true,
+				22,
+				HORIZONTAL_ALIGNMENT_CENTER
+			)
 	for i in 2:
-		var a := (
-			origin + Vector2(Field.START if (i == 0) != options.swap else Field.mirror(Field.START)) * 4.6
-		)
-		draw_circle(a, 21, INK)
-		draw_circle(a, 16, Color("5bb8fe") if i == 0 else RED)
+		var a := origin + Vector2(f.spawn if (i == 0) != options.swap else f.mirror(f.spawn)) * scale_px
+		draw_circle(a, 14 if compact else 21, INK)
+		draw_circle(a, 12 if compact else 16, Color("5bb8fe") if i == 0 else RED)
 		label(str(i + 1), a.x - 5, a.y + 7, 21, INK, true)
 	region(Rect2(origin, Vector2.ONE * 460), "swap")
-	label(C.MAPS[f.index][2], 125, 773, 21, TEXT, false, 604, HORIZONTAL_ALIGNMENT_CENTER)
+	label(C.MAPS[f.index].summary, 125, 773, 21, TEXT, false, 604, HORIZONTAL_ALIGNMENT_CENTER)
 	label(
 		"Click map to swap starts     /     Gold marks ore",
 		125,
@@ -160,6 +176,12 @@ func draw_setup() -> void:
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
 	surface(Rect2(780, 183, 720, 549), Color(BG, .96), 17, LINE, true)
+	button("rules", "COUNTRIES" if show_rules else "MATCH RULES", 1129, 88, 207, 50, show_rules)
+	button("random", "RANDOMISE", 780, 752, 224, 73)
+	button("play", "START SKIRMISH   >", 1023, 752, 477, 73, true)
+	if show_rules:
+		draw_rules()
+		return
 	for i in 2:
 		var key := "enemy" if i else "player"
 		var row: Array = C.NATIONS[options[key]]
@@ -176,13 +198,32 @@ func draw_setup() -> void:
 		button(key + "-", "<", 1330, y + 9, 54, 46)
 		button(key + "+", ">", 1396, y + 9, 54, 46)
 		label(row[2] + "    /    A" if i == 0 else row[2], 817, y + 92, 25, ORANGE, true)
-		label(row[3], 817, y + 121, 21, DIM)
+		label(row[3], 817, y + 118, 19, DIM)
+		var landmark: String = C.LANDMARKS[row[1]]
+		label(C.NAMES[landmark] + "    /    " + C.TIPS[landmark], 817, y + 140, 17, GREEN)
 		box(817, y + 147, 636, 1, LINE)
 	label("AI LEVEL", 817, 622, 21, DIM, true)
 	for i in 3:
 		button("level" + str(i), C.DIFFICULTY[i], 817 + i * 214, 644, 205, 50, i == options.level)
-	button("random", "RANDOMISE", 780, 752, 224, 73)
-	button("play", "START SKIRMISH   >", 1023, 752, 477, 73, true)
+
+
+func draw_rules() -> void:
+	label("MATCH RULES", 817, 235, 28, GREEN, true)
+	button("defaults", "Reset", 1350, 202, 105, 43)
+	for row in Rules.KEYS.size():
+		var key: String = Rules.KEYS[row]
+		var y := 265 + row * 82
+		var choices: Array = Rules.OPTIONS[row]
+		label(Rules.LABELS[row], 817, y + 31, 22, TEXT, true)
+		var width := 451. / choices.size()
+		for i in choices.size():
+			button("rule_%d_%d" % [row, i], choices[i], 1008 + i * width, y, width - 5, 46, options[key] == i)
+	var hints := [
+		"Destroy the enemy HQ or its construction vehicle.",
+		"Clear all enemy buildings and construction vehicles.",
+		"Clear all enemy buildings and units."
+	]
+	label(hints[options.victory] + "   Walls and public sites are exempt.", 817, 691, 17, DIM)
 
 
 func _input(event: InputEvent) -> void:
@@ -211,21 +252,31 @@ func _input(event: InputEvent) -> void:
 		return
 	if code:
 		mixer.sound("tap")
+	if code.begins_with("rule_"):
+		var parts := code.split("_")
+		options[Rules.KEYS[int(parts[1])]] = int(parts[2])
+		queue_redraw()
+		return
 	match code:
+		"rules":
+			show_rules = not show_rules
+		"defaults":
+			options.merge(Rules.defaults(), true)
 		"exit":
 			get_parent().shutdown()
 		"setup", "home", "settings":
 			page = code
+			show_rules = false
 		"sample":
 			mixer.radio.stop()
 			mixer.say(RADIO_TESTS[preview_index], 3)
 			preview_index = (preview_index + 1) % RADIO_TESTS.size()
 		"left", "right":
-			options.map = posmod(options.map + (1 if code == "right" else -1), 3)
+			options.map = posmod(options.map + (1 if code == "right" else -1), C.MAPS.size())
 		"swap":
 			options.swap = not options.swap
 		"random":
-			options.map = randi() % 3
+			options.map = randi() % C.MAPS.size()
 			options.player = randi() % C.NATIONS.size()
 			options.enemy = randi() % C.NATIONS.size()
 		"play":

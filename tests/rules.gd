@@ -57,7 +57,7 @@ func check_economy():
 
 func check_mining():
 	# The rich deposits are outside both starting sight radii.
-	for map in 3:
+	for map in C.MAPS.size():
 		var sim := Match.new(map, 0, 3, -1)
 		for field_unit in sim.entities.values():
 			if field_unit.kind == "ore":
@@ -150,6 +150,48 @@ func check_mining():
 	check(miner.target == backup.id, "Skip a refinery with no accessible unloading space")
 
 
+func check_bays():
+	var sim := Match.new(0, 0, 3, -1)
+	sim.deploy(0)
+	var home := sim.add("airfield", 0, Vector2i(19, 47))
+	sim.add("power", 0, Vector2i(14, 44))
+	var planes := []
+	var stands := []
+	for kind in ["jet", "transport", "jet"]:
+		var plane := sim.spawn(home, kind)
+		check(plane != null, "Produce aircraft into free bay")
+		if not plane:
+			return
+		check(home.bounds.has_point(plane.cell()) and plane.pos not in stands, "Unique on-site bay")
+		stands.append(plane.pos)
+		planes.append(plane)
+		sim.order(plane, "move", Vector2i(43, 50))
+	for i in 54:
+		sim.step()
+	check(not sim.produce(0, "jet"), "Airborne aircraft keep their bays")
+	for plane in planes:
+		check(plane.altitude > 0, "Departures share one runway")
+		sim.send_group([plane.id], home.cell(), "move", home)
+	var off_strip := false
+	var simultaneous := false
+	for i in 360:
+		sim.step()
+		var landing := 0
+		for plane in planes:
+			if plane.action == "return" and plane.cursor > 0:
+				landing += 1
+			if plane.altitude == 0 and not home.bounds.has_point(plane.cell()):
+				off_strip = true
+		simultaneous = simultaneous or landing > 1
+	check(not off_strip and not simultaneous, "Touch down one at a time on the airfield")
+	for i in planes.size():
+		check(planes[i].action == "idle" and planes[i].pos == stands[i], "Taxi back to assigned stand")
+	var second := sim.add("airfield", 0, Vector2i(19, 55))
+	check(sim.produce(0, "jet") and Match.Flight.free_bay(sim, second) == 1, "Use a second airfield")
+	sim.remove(planes[1])
+	check(Match.Flight.free_bay(sim, home) == 1, "Release the vacated stand")
+
+
 func check_air():
 	var sim := Match.new(0, 0, 3, -1)
 	var b := sim.players[0]
@@ -193,7 +235,7 @@ func check_air():
 	check(landed and jet.action == "idle" and jet.rounds == 3, "Jet returns and completes service")
 	check(sim.produce(0, "transport"), "Airfield deploys transport")
 	var plane := sim.find(0, "transport")
-	var crew := sim.add("engineer", 0, plane.cell() + Vector2i(0, 1))
+	var crew := sim.add("engineer", 0, Vector2i(plane.cell().x, field.bounds.end.y))
 	sim.send_group([crew.id], plane.cell(), "move", plane)
 	sim.step()
 	check(crew.aboard == plane.id, "Load airlifter")
@@ -219,14 +261,21 @@ func check_air():
 	var replacement := sim.add("airfield", 0, Vector2i(26, 40))
 	for i in 260:
 		sim.step()
-	check(jet.action == "idle" and jet.home_id == replacement.id, "Find replacement airfield")
+	check(
+		(
+			jet.action == "idle"
+			and jet.home_id == replacement.id
+			and jet.pos == Match.Flight.stand(replacement, jet.bay)
+		),
+		"Find replacement airfield"
+	)
 	sim.remove(radar)
 	sim.step()
 	check(not b.radar_online(), "Losing radar removes contacts")
 
 
 func check_pumps():
-	for map in 3:
+	for map in C.MAPS.size():
 		for swapped in [false, true]:
 			var sim := Match.new(map, 0, 3, -1, swapped)
 			var pumps := sim.entities.values().filter(func(u): return u.kind == "pump")
@@ -385,15 +434,186 @@ func check_veterancy():
 	check(jet.rank == 1 and is_equal_approx(jet.damage(), 93.6), "Jet retains promotion on landing")
 
 
+func check_towns():
+	for map in C.MAPS.size():
+		var m := Match.new(map, 0, 3, -1)
+		var occupied := {}
+		for u in m.entities.values():
+			for x in range(u.bounds.position.x, u.bounds.end.x):
+				for y in range(u.bounds.position.y, u.bounds.end.y):
+					var p := Vector2i(x, y)
+					check(
+						m.field.at(p) == m.Field.LAND and not occupied.has(p),
+						"Map %d overlapping landmark %s" % [map, u.kind]
+					)
+					occupied[p] = true
+			if u.garrison or u.site:
+				var route := m.field.approach(m.players[0].home, u.bounds, INF)
+				check(not route.is_empty(), "Map %d inaccessible %s" % [map, u.kind])
+		for kind in C.GARRISONS:
+			check(m.find(-1, kind) != null, "Missing civilian " + kind)
+		if map in [0, 3]:
+			var depot := m.find(-1, "depot")
+			var crossing: Array = m.field.crossings[depot.bounds.position]
+			var builder := m.add("engineer", 0, depot.bounds.position - Vector2i.ONE)
+			m.send_group([builder.id], depot.cell(), "move", depot)
+			m.step()
+			check(
+				depot.side == 0 and not m.entities.has(builder.id) and crossing.size() > 30, "Repair bridge"
+			)
+			for cell in crossing:
+				check(m.field.at(cell) == m.Field.BRIDGE and m.field.is_clear(cell), "Open crossing")
+	var sim := Match.new(0, 0, 3, -1)
+	var inn := sim.find(-1, "inn")
+	var squad := []
+	for i in 5:
+		var unit := sim.add("infantry", 0, inn.bounds.position + Vector2i(i - 1, 4))
+		squad.append(unit.id)
+	sim.send_group(squad, inn.cell(), "move", inn)
+	for i in 100:
+		sim.step()
+	check(
+		inn.passengers.size() == 4 and inn.side == 0 and not sim.sell(0, inn),
+		"Garrison capacity and ownership"
+	)
+	for id in inn.passengers:
+		check(sim.entities[id].aboard == inn.id and sim.entities[id].pos == inn.pos, "Occupant sheltered")
+	var rival := sim.add("armour", 1, inn.cell() + Vector2i(5, 0))
+	sim.update_vision()
+	sim.step()
+	check(rival.hp < rival.max_hp, "Occupied buildings defend themselves")
+	inn.hp = inn.max_hp * C.EVACUATE_AT + 1
+	rival.cooldown = 0
+	sim.order(rival, "attack", inn.cell(), inn.id)
+	sim.fire(rival, sim.entities.values())
+	check(inn.side == -1 and inn.passengers.is_empty(), "Evacuate damaged buildings")
+	for id in squad:
+		check(
+			not sim.entities[id].aboard and sim.field.is_clear(sim.entities[id].cell()),
+			"Surviving troops leave on open ground"
+		)
+	var repair := sim.add("engineer", 0, inn.bounds.position - Vector2i.ONE)
+	sim.send_group([repair.id], inn.cell(), "move", inn)
+	sim.step()
+	check(inn.hp == inn.max_hp and not sim.entities.has(repair.id), "Engineer restores vacant building")
+	var hospital := sim.find(-1, "hospital")
+	hospital.side = 0
+	var patient := sim.add("guard", 0, hospital.bounds.position - Vector2i.ONE)
+	patient.hp = 10
+	for i in 20:
+		sim.step()
+	check(patient.hp > 10, "Hospital heals nearby troops")
+	var airport := sim.find(-1, "airport")
+	airport.side = 0
+	check(not sim.set_rally(airport, sim.players[1].home), "No drops in unexplored fog")
+	var landing := Vector2i(16, 46)
+	check(sim.set_rally(airport, landing), "Set drop zone on explored ground")
+	airport.captured_tick = sim.tick + 1 - Match.Settlements.AIRPORT_INTERVAL
+	sim.step()
+	check(
+		(
+			(
+				sim
+				. entities
+				. values()
+				. filter(func(u): return u.drop_tick == sim.tick and u.pos.distance_to(landing) < 2.)
+				. size()
+			)
+			== 3
+		),
+		"Airport reinforcement squad"
+	)
+	var plant := sim.add("power", 1, Vector2i(11, 43))
+	var engineer := sim.add("engineer", 0, plant.bounds.position - Vector2i.ONE)
+	sim.send_group([engineer.id], plant.cell(), "move", plant)
+	for i in 80:
+		sim.step()
+	check(plant.side == 0 and not sim.entities.has(engineer.id), "Engineer takes over enemy power plant")
+
+
+func check_landmarks():
+	for nation in C.NATIONS.size():
+		var m := Match.new(0, nation, 3, -1)
+		m.deploy(0)
+		var b := m.players[0]
+		m.add("ops", 0, Vector2i(14, 44))
+		m.add("radar", 0, Vector2i(11, 44))
+		var plant := m.add("power", 0, Vector2i(12, 49))
+		m.add("power", 0, Vector2i(18, 49))
+		m.step()
+		for kind in C.LANDMARKS.values():
+			check((b.missing(kind) == "") == (kind == b.landmark), "Faction landmark locked")
+		check(b.queue(b.landmark), "Queue faction landmark")
+		for i in C.SECONDS[b.landmark] * 20:
+			m.step()
+		check(m.place(0, b.landmark, Vector2i(18, 43)) and not b.queue(b.landmark), "One landmark per side")
+		m.update_vision()
+		var far := m.players[1].home
+		check(m.visible(0, far) == (b.landmark == "skywatch"), "Only Skywatch reveals whole map")
+		if b.landmark == "skywatch":
+			m.remove(plant)
+			m.update_vision()
+			check(
+				not m.visible(0, far) and m.known[0][far.y * m.field.size + far.x],
+				"Losing power retains exploration only"
+			)
+		elif b.landmark == "thermal":
+			check(b.supply == 450, "Geothermal supply")
+			m.find(0, "thermal").hp = 1
+			plant.hp = 1
+			m.find(0, "power").hp = 1
+			b.queue("power")
+			for i in 3:
+				m.add("factory", 0, Vector2i(5 + i * 3, 36))
+			m.step()
+			check(b.demand > b.supply and b.current(0).progress == 2, "Geothermal production backup")
+		else:
+			var ref := m.add("refinery", 0, Vector2i(19, 54))
+			var miner := m.add("miner", 0, ref.bounds.position - Vector2i.ONE)
+			miner.cargo = 400
+			m.work(miner, ref)
+			m.step()
+			check(b.earned == 500, "Trade bonus")
+
+
+func check_match_options():
+	var m := Match.new(2, 0, 3, -1, false, {"army": 2, "funds": 3, "crates": 1, "victory": 1})
+	check(
+		m.players[0].cash == 15000 and m.find(1, "scout") != null and m.rules.drops.size() == 2,
+		"Custom opening"
+	)
+	var drop: Vector2i = m.rules.drops.keys()[0]
+	var amount: int = m.rules.drops[drop]
+	m.add("scout", 0, drop)
+	m.step()
+	check(not m.rules.drops.has(drop) and m.players[0].cash == 15000 + amount, "Crate collected once")
+	check(m.deploy(0) and m.deploy(1), "Convoys leave room to deploy")
+	var hq := m.find(0, "hq")
+	hq.hp = hq.max_hp * .5
+	var mcv := m.repack(0)
+	check(mcv.hp == mcv.max_hp * .5 and m.deploy(0), "Repacking preserves damage")
+	var plant := m.add("power", 1, Vector2i(78, 43))
+	m.find(1, "hq").hp = 0
+	m.step()
+	check(m.winner == -1, "Buildings victory continues after HQ loss")
+	plant.hp = 0
+	m.step()
+	check(m.winner == 0, "Last building decides the match")
+
+
 func _initialize():
+	check_towns()
+	check_landmarks()
+	check_match_options()
 	check_veterancy()
 	check_rally()
 	check_pumps()
 	check_support()
+	check_bays()
 	check_air()
 	check_economy()
 	check_mining()
-	for field in 3:
+	for field in C.MAPS.size():
 		for a in 7:
 			for b in 7:
 				var sim := Match.new(field, a, b, -1, (a + b) % 2 == 1)
@@ -480,7 +700,8 @@ func _initialize():
 	sim.step()
 	check(sim.winner == 0, "Elimination")
 	print(
-		"147 map and country pairs, 7 abilities, production, economy, veterancy, capture and victory. Failures ",
+		C.MAPS.size() * 49,
+		" map and country pairs, 7 abilities, production, economy, veterancy, capture and victory. Failures ",
 		failures
 	)
 	quit(1 if failures else 0)

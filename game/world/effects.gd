@@ -41,6 +41,9 @@ func shot(source: E, target: Vector2, victim: E) -> void:
 	var heavy := source.kind in ["jet", "armour", "post", "skyguard", "bunker"]
 	var h := source.altitude + (.18 if source.kind == "jet" else (.48 if source.mobile else 1.05))
 	var muzzle := start.direction_to(target) * (.56 if heavy else .25)
+	if source.aboard:
+		h = 1.15 + (source.id % 2) * .34
+		muzzle = start.direction_to(target) * .88
 	if world.sim.visible(0, source.cell()):
 		combat_sound.emit("fire/" + source.kind, start, h, -1.5 if source.kind == "armour" else -4.)
 	shots.append(
@@ -168,6 +171,24 @@ func draw_assembly(site: Dictionary) -> void:
 			draw_line(spark, spark + dir * .13 * zoom, Color(1., .69, .18, 1. - age), 1.5, true)
 
 
+func draw_airdrop(u: E) -> void:
+	var t := clampf((clock - u.drop_tick) / 24., 0., 1.)
+	var p: Vector2 = world.project(u.pos, (1. - t) * 4. + .44)
+	var zoom: float = world.zoom
+	var top := p + Vector2(3. * sin(t * PI * 2 + u.id), -31.) * zoom
+	var tint := Color("87c9ff") if u.side == 0 else Color("ff916e")
+	tint.a = 1. - smoothstep(.82, 1., t)
+	for i in 5:
+		var tip := top + Vector2(8. * (i - 2), 4. if i in [0, 4] else 0.) * zoom
+		draw_line(tip, p, Color(.08, .10, .12, tint.a), 1., true)
+		if i < 4:
+			var a := PI + i * PI * .25
+			var canopy := PackedVector2Array([top + Vector2.DOWN * 4. * zoom])
+			for j in 6:
+				canopy.append(top + Vector2.from_angle(a + j * PI / 20.) * Vector2(17., 12.) * zoom)
+			draw_colored_polygon(canopy, tint if i % 2 else Color(1., .95, .82, tint.a))
+
+
 func _draw() -> void:
 	for site in assemblies.values():
 		if site.view.visible and VISIBLE.has_point(world.project(site.center)):
@@ -182,6 +203,8 @@ func _draw() -> void:
 		else:
 			sprite(9 + int(age * 2), p, 11 + age * 27, Color(.86, .75, .61, .33 * (1. - age)))
 	for u: E in world.sim.entities.values():
+		if u.drop_tick >= 0 and clock - u.drop_tick < 24 and world.can_see(u):
+			draw_airdrop(u)
 		if u.side < 0 or u.site or u.hp >= u.max_hp * .5 or u.kind in C.ITEMS[2] or not world.can_see(u):
 			continue
 		var p: Vector2 = world.project(u.pos, u.altitude + (.53 if u.mobile else 1.05))
@@ -194,7 +217,10 @@ func _draw() -> void:
 			var drift: Vector2 = Vector2(-.58 * t + sin(u.id + t * 6) * .07, -1.45 * t) * size * world.zoom
 			sprite(8 + int(t * 3), p + drift, size * (.57 + t), Color(.46, .45, .46, .72 * (1. - t)))
 		if u.hp < u.max_hp * .33:
-			sprite(12 + int(clock * .58 + u.id) % 4, p - Vector2(0, size * .25 * world.zoom), size)
+			var flicker := fposmod(clock * .58 + u.id, 4.)
+			var flame := p - Vector2(0, size * .25 * world.zoom)
+			sprite(12 + int(flicker), flame, size, Color(1., 1., 1., 1. - fmod(flicker, 1.)))
+			sprite(12 + (int(flicker) + 1) % 4, flame, size, Color(1., 1., 1., fmod(flicker, 1.)))
 	for event in shots:
 		draw_shot(event)
 
@@ -224,7 +250,11 @@ func draw_shot(event: Dictionary) -> void:
 	var size := 82. if event.destroyed else 36. * weight
 	var centre := end + Vector2(-.29, -.66) * size * t * t * zoom
 	var frame := mini(11, int(1. + t * 11.)) if event.destroyed or event.heavy else (1 if t < .44 else 9)
-	sprite(frame, centre, size, Color(1, 1, 1, 1. - t * t))
+	var fade := 1. - t * t
+	var blend := fmod(t * 11., 1.) if (event.destroyed or event.heavy) and frame < 11 else 0.
+	sprite(frame, centre, size, Color(1, 1, 1, fade * (1. - blend)))
+	if blend > 0.:
+		sprite(frame + 1, centre, size, Color(1, 1, 1, fade * blend))
 	if t < .65:
 		for i in 13 if event.destroyed else 5:
 			var direction := Vector2.from_angle(i * 2.39996 + event.seed)

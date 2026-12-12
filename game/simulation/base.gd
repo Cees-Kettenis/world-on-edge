@@ -7,6 +7,7 @@ var side: int
 var nation: int
 var home: Vector2i
 var ability: String
+var landmark: String
 var cash := C.STARTING_CREDITS
 var supply := 0
 var demand := 0
@@ -29,6 +30,7 @@ func _init(owner: int, country: int, start: Vector2i) -> void:
 	side = owner
 	nation = country
 	ability = C.NATIONS[nation][4]
+	landmark = C.LANDMARKS[C.NATIONS[nation][1]]
 	home = start
 
 
@@ -36,8 +38,12 @@ func has(kind: String) -> bool:
 	return counts.get(kind, 0) > 0
 
 
+func skywatch_online() -> bool:
+	return has("skywatch") and supply >= demand
+
+
 func radar_online() -> bool:
-	return (has("radar") or has("ops")) and supply >= demand
+	return (has("radar") or has("ops") or has("skywatch")) and supply >= demand
 
 
 func refresh(all: Array) -> void:
@@ -50,15 +56,27 @@ func refresh(all: Array) -> void:
 		counts[u.kind] = counts.get(u.kind, 0) + 1
 		if u.kind == "power":
 			supply += floori(100 * u.hp / u.max_hp)
+		if u.kind == "thermal":
+			supply += floori(250 * u.hp / u.max_hp)
 		if u.kind == "substation":
 			supply += 75
 		demand += C.DEMAND.get(u.kind, 0)
 
 
 func missing(kind: String) -> String:
+	if kind in C.LANDMARKS.values():
+		if kind != landmark:
+			return "another faction"
+		if has(kind):
+			return "Already built"
 	for key in C.REQUIRE[kind]:
 		if not has(key):
 			return C.NAMES[key]
+	if (
+		kind in C.PLANES
+		and counts.get("jet", 0) + counts.get("transport", 0) >= counts.airfield * C.AIRFIELD_BAYS
+	):
+		return "a free bay"
 	return ""
 
 
@@ -117,13 +135,14 @@ func advance(sim) -> void:
 		var job := current(tab)
 		if not job or job.held or missing(job.kind) != "":
 			continue
-		if demand > supply and tab == 4:
+		var stalled := demand > supply and not has("thermal")
+		if stalled and tab == 4:
 			continue
 		if ready(tab) != "":
 			if tab >= 2 and sim.produce(side, job.kind):
 				queues[tab].pop_front()
 			continue
-		var rate := 1 if demand > supply else 2
+		var rate := 1 if stalled else 2
 		if tab == 3 and boost > 0 and ability == "shift":
 			rate *= 2
 		var next := mini(job.progress + rate, job.total)

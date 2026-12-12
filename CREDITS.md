@@ -24,7 +24,7 @@ To regenerate the voices, install NumPy, SciPy, SoundFile and kokoro-onnx 0.6.1 
 
 ## Art, type and engine
 
-The building, unit, walk cycle, explosion, ground and scenery artwork was generated with OpenAI image generation for this project. The title map comes from the project's original menu study. Godot draws the interface, effects and terrain.
+The building, unit, walk cycle, explosion, ground and scenery artwork was generated with OpenAI image generation for this project. The title map comes from the project's original menu study. Godot draws the interface, effects and terrain. See the [skirmish atlases and prompts](docs/art-atlases.md) for the town, Eastern Pact and faction landmarks.
 
 Rajdhani by Indian Type Foundry is distributed under the SIL Open Font License 1.1. See `assets/fonts/OFL.txt` in the source or `OFL.txt` in the desktop archive.
 

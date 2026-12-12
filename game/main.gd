@@ -9,6 +9,7 @@ var options := {"map": 2, "player": 0, "enemy": 3, "level": 1, "swap": false}
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
+	options.merge(preload("res://game/simulation/skirmish_rules.gd").defaults())
 	add_child(audio)
 	var prefs := ConfigFile.new()
 	if prefs.load("user://setup.cfg") == OK:
