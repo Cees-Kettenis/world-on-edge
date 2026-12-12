@@ -1,5 +1,6 @@
 extends SceneTree
 const Match = preload("res://game/simulation/match.gd")
+const C = preload("res://game/catalog.gd")
 var failures := 0
 
 
@@ -7,6 +8,51 @@ func check(ok: bool, context: String):
 	if not ok:
 		push_error(context)
 		failures += 1
+
+
+func check_economy():
+	var sim := Match.new(0, 0, 3, -1)
+	var b := sim.players[0]
+	var ore := sim.find(-1, "ore")
+	check(b.cash == 7000 and sim.players[1].cash == b.cash, "Equal starting funds")
+	check(ore.cargo == 1600 and sim.find(-1, "rich").cargo == 6400, "Full starting deposits")
+	ore.cargo = 0
+	for i in 79:
+		sim.step()
+	check(ore.cargo == 0, "No early ore")
+	sim.step()
+	check(ore.cargo == 400, "One regular load regrows every four seconds")
+	for i in 400:
+		sim.step()
+	check(ore.cargo == 1600, "Regrowth stops at four loads")
+
+	# Keep all three production lines running without oil or a second miner.
+	sim.deploy(0)
+	var sites := {
+		"power": Vector2i(10, 45),
+		"barracks": Vector2i(10, 50),
+		"refinery": Vector2i(15, 42),
+		"factory": Vector2i(19, 48),
+	}
+	var stalled := false
+	for kind in sites:
+		check(b.queue(kind), "Queue " + kind)
+		for i in C.SECONDS[kind] * Match.HZ:
+			sim.step()
+			stalled = stalled or b.starved
+		check(sim.place(0, kind, sites[kind]), "Place " + kind)
+		if kind == "barracks":
+			b.queue("engineer")
+			for i in 14:
+				b.queue("infantry")
+	b.queue("ops")
+	b.queue("armour")
+	b.queue("armour")
+	for i in 45 * Match.HZ:
+		sim.step()
+		stalled = stalled or b.starved
+	check(not stalled and b.oil_income == 0, "Opening production stays funded without oil")
+	check(b.counts.get("armour", 0) == 2 and b.ready(0) == "ops", "Concurrent production completes")
 
 
 func check_mining():
@@ -46,7 +92,7 @@ func check_mining():
 	check(miner.target == home.id, "Switch immediately when another miner takes the last ore")
 
 	# A closed ring cuts off the near field but leaves its own cells open.
-	far.cargo = 350
+	far.cargo = C.ORE_LOAD.rich
 	var gate := Vector2i(15, 36)
 	for x in range(-2, 3):
 		for y in range(-2, 3):
@@ -74,6 +120,11 @@ func check_mining():
 		if sim.players[0].earned:
 			break
 	check(sim.players[0].earned == 200 and miner.cargo == 0, "Deliver once after refinery returns")
+	# A field may have replenished while the miner was returning to the refinery.
+	for deposit in sim.entities.values():
+		if deposit.deposit:
+			deposit.cargo = 0
+	sim.work(miner)
 	check(miner.action == "waiting", "Wait for depleted deposits to refill")
 	for i in 200:
 		sim.step()
@@ -174,34 +225,54 @@ func check_air():
 	check(not b.radar_online(), "Losing radar removes contacts")
 
 
-func check_support():
+func check_pumps():
 	for map in 3:
 		for swapped in [false, true]:
 			var sim := Match.new(map, 0, 3, -1, swapped)
-			var pump := sim.find(0, "pump")
+			var pumps := sim.entities.values().filter(func(u): return u.kind == "pump")
+			check(pumps.size() == 2 and pumps.all(func(u): return u.side == -1), "Both pumps start neutral")
 			for b in sim.players:
 				check(
-					b.counts.get("pump", 0) == 1 and sim.find(b.side, "pump").pos.distance_to(b.home) < 14,
-					"One home pump per player"
+					not b.has("pump") and pumps.any(func(u): return u.pos.distance_to(b.home) < 14),
+					"One unclaimed pump near each base"
 				)
-			var ore := sim.find(-1, "ore")
-			ore.cargo = 0
+			for i in 200:
+				sim.step()
+			var start := C.STARTING_CREDITS
+			var a := sim.players[0]
+			var b := sim.players[1]
+			check(a.cash == start and b.cash == start, "Neutral pumps pay neither player")
+
+			var pump := sim.find(-1, "pump")
+			var entrance := pump.bounds.position - Vector2i.ONE
+			var engineer := sim.add("engineer", 0, entrance)
+			sim.send_group([engineer.id], pump.cell(), "move", pump)
+			for i in 79:
+				sim.step()
+			check(pump.side == -1 and engineer.action == "capture", "Oil needs four seconds of capture")
+			sim.step()
+			check(pump.side == 0 and not sim.entities.has(engineer.id), "Engineer claims the pump")
 			for i in 99:
 				sim.step()
-			check(sim.players[0].cash == 4000, "Oil waits five seconds")
+			check(a.cash == start and a.oil_income == 0, "Wait five full seconds after capture")
 			sim.step()
-			check(sim.players[0].cash == 4050 and sim.players[1].cash == 4050, "Oil payout")
-			var engineer := sim.add("engineer", 1, pump.bounds.position - Vector2i.ONE)
-			sim.order(engineer, "capture", pump.cell(), pump.id)
-			for i in 99:
+			check(a.cash == start + 50 and a.oil_income == 50 and b.cash == start, "Only the owner earns oil")
+			var rival := sim.add("engineer", 1, entrance)
+			sim.order(rival, "capture", pump.cell(), pump.id)
+			for i in 179:
 				sim.step()
-			check(ore.cargo == 0, "No early ore")
-			sim.step()
-			check(ore.cargo == 200, "Ore regrows in ten seconds")
 			check(
-				pump.side == 1 and sim.players[0].cash == 4050 and sim.players[1].cash == 4150,
-				"Captured pump transfers payout"
+				pump.side == 1 and a.cash == start + 50 and b.cash == start,
+				"Recapture resets the payout timer"
 			)
+			sim.step()
+			check(
+				a.cash == start + 50 and b.cash == start + 50 and b.oil_income == 50,
+				"Recaptured pump pays new owner"
+			)
+
+
+func check_support():
 	var sim := Match.new(0, 0, 3, -1)
 	var base := sim.players[0]
 	sim.add("barracks", 0, Vector2i(18, 45))
@@ -258,10 +329,69 @@ func check_rally():
 	check(sim.produce(0, "medic") and sim.find(0, "medic").distance(first.pos) < 3, "Fallback after sale")
 
 
+func check_veterancy():
+	for side in 2:
+		var sim := Match.new(0, 0, 3, -1)
+		var unit := sim.add("infantry", side, Vector2i(16, 48))
+		var cell := Vector2i(18, 48)
+		sim.update_vision()
+		sim.order(unit, "suppress", cell)
+		sim.step()
+		check(unit.combat_kills == 0 and unit.rank == 0, "Empty ground gives no credit")
+		for kind in ["wall", "power", "infantry", "bunker", "scout", "guard"]:
+			var target := sim.add(kind, 1 - side, cell)
+			target.hp = 1
+			unit.cooldown = 0
+			sim.order(unit, "attack", cell, target.id)
+			sim.step()
+			check(not sim.entities.has(target.id), "Destroyed " + kind)
+			match kind:
+				"wall", "power":
+					check(unit.combat_kills == 0, "Unarmed buildings give no credit")
+				"infantry":
+					check(unit.rank == 1 and unit.promoted_tick == sim.tick, "First kill earns Veteran")
+				"bunker":
+					check(unit.combat_kills == 2 and unit.rank == 1, "Defences count toward Elite")
+				"scout", "guard":
+					check(unit.rank == 2, "Elite at three kills and capped thereafter")
+			unit.stop()
+			var probe := sim.add("armour", 1 - side, cell)
+			unit.cooldown = 0
+			sim.fire(unit, [probe])
+			var expected: float = [14., 16.8, 19.6][unit.rank]
+			check(is_equal_approx(probe.max_hp - probe.hp, expected), "Damage follows rank after new orders")
+			sim.remove(probe)
+		var fresh := sim.add("infantry", side, Vector2i(17, 47))
+		check(fresh.rank == 0 and fresh.damage() == 14, "Ranks belong to individuals")
+		var bunker := sim.add("bunker", 1 - side, cell)
+		sim.update_vision()
+		fresh.hp = 1
+		sim.fire(bunker, [fresh])
+		check(fresh.hp <= 0 and bunker.combat_kills == 0, "Static defences do not level up")
+	var battle := Match.new(0, 0, 3, -1)
+	var infantry := battle.add("infantry", 0, Vector2i(15, 47))
+	var tank := battle.add("armour", 0, Vector2i(15, 48))
+	var jet := battle.add("jet", 0, Vector2i(15, 49))
+	var enemy := battle.add("scout", 1, Vector2i(17, 48))
+	battle.update_vision()
+	enemy.hp = 50
+	for attacker in [infantry, tank, jet]:
+		battle.fire(attacker, [enemy])
+	check(infantry.rank == 0 and tank.rank == 1 and jet.rank == 0, "Only the finishing hit earns credit")
+	var second := battle.add("guard", 1, enemy.cell())
+	second.hp = 50
+	battle.fire(jet, [second])
+	Match.Flight.land(jet)
+	check(jet.rank == 1 and is_equal_approx(jet.damage(), 93.6), "Jet retains promotion on landing")
+
+
 func _initialize():
+	check_veterancy()
 	check_rally()
+	check_pumps()
 	check_support()
 	check_air()
+	check_economy()
 	check_mining()
 	for field in 3:
 		for a in 7:
@@ -317,13 +447,14 @@ func _initialize():
 	var sim := Match.new(0, 0, 1, -1)
 	var base := sim.players[0]
 	check(sim.deploy(0) and not base.queue("factory"), "Technology dependency")
+	var start := base.cash
 	base.queue("power")
 	for i in 120:
 		sim.step()
-	check(base.cash == 3850 and base.click("power", true) == "hold", "Partial payment")
+	check(base.cash == start - 200 and base.click("power", true) == "hold", "Partial payment")
 	for i in 10:
 		sim.step()
-	check(base.cash == 3850 and base.click("power", true) == "cancel" and base.cash == 4050, "Refund")
+	check(base.cash == start - 200 and base.click("power", true) == "cancel" and base.cash == start, "Refund")
 	base.queue("power")
 	for i in 240:
 		sim.step()
@@ -349,7 +480,7 @@ func _initialize():
 	sim.step()
 	check(sim.winner == 0, "Elimination")
 	print(
-		"147 map and country pairs, 7 abilities, production, economy, capture and victory. Failures ",
+		"147 map and country pairs, 7 abilities, production, economy, veterancy, capture and victory. Failures ",
 		failures
 	)
 	quit(1 if failures else 0)

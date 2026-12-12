@@ -746,6 +746,23 @@ func draw_rally(producer: E) -> void:
 	draw_polyline(cloth, INK, 1.8, true)
 
 
+func draw_rank(u: E, point: Vector2) -> void:
+	var top := point - Vector2(0, 31 * world.zoom + 5 * u.rank + 4)
+	var color := GOLD if u.rank == C.RANKS.size() - 1 else TEXT
+	for i in u.rank:
+		var p := top + Vector2(0, i * 5)
+		var stripe := PackedVector2Array([p + Vector2(-6, 3), p, p + Vector2(6, 3)])
+		draw_polyline(stripe, INK, 5, true)
+		draw_polyline(stripe, color, 2.5, true)
+	var age := (sim.tick - u.promoted_tick) / float(Match.HZ)
+	if u.side == 0 and age < 1.5:
+		var fade := clampf((1.5 - age) * 2., 0., 1.)
+		var title := "%s  +%d%%" % [C.RANKS[u.rank].name, C.RANKS[u.rank].bonus]
+		var y := top.y - 13 - age * 18
+		box(top.x - 57, y - 18, 114, 24, Color(INK, .9 * fade))
+		label(title, top.x - 57, y, 17, Color(color, fade), true, 114, HORIZONTAL_ALIGNMENT_CENTER)
+
+
 func draw_field() -> void:
 	for u: E in sim.entities.values():
 		if not world.can_see(u):
@@ -753,6 +770,8 @@ func draw_field() -> void:
 		var point := world.project(u.pos, u.altitude + .03)
 		if not PLAY.grow(120).has_point(point):
 			continue
+		if u.rank > 0:
+			draw_rank(u, point)
 		var focus := u.id in selected
 		if u.mobile and not focus and u.side >= 0:
 			draw_line(point + Vector2(-4, 2), point + Vector2(4, 2), GREEN if u.side == 0 else RED, 2.5)
@@ -770,9 +789,18 @@ func draw_field() -> void:
 				true
 			)
 			draw_set_transform(Vector2.ZERO)
-		if u.kind == "pump" and u.side == 0 and sim.tick >= 100 and sim.tick % 100 < 24:
-			var t: float = (sim.tick % 100) / 24.
-			label("+50", point.x - 16, point.y - 69 - t * 23, 22, Color(GOLD, 1. - t * t), true)
+		if u.kind == "pump" and u.side == 0:
+			var held := sim.tick - u.captured_tick
+			if held >= Base.OIL_INTERVAL and held % Base.OIL_INTERVAL < 24:
+				var t := (held % Base.OIL_INTERVAL) / 24.
+				label(
+					"+%d" % Base.OIL_PAYOUT,
+					point.x - 16,
+					point.y - 69 - t * 23,
+					22,
+					Color(GOLD, 1. - t * t),
+					true
+				)
 		if u.site or (u.deposit and u == hovering):
 			var txt: String = C.NAMES[u.kind] if not u.deposit else str(u.cargo) + " credits"
 			surface(Rect2(point.x - 54, point.y - 60, 108, 24), Color(INK, .88), 10)
@@ -824,6 +852,8 @@ func draw_field() -> void:
 		tip = C.NAMES[hovering.kind] + "    " + C.TIPS.get(hovering.kind, "")
 		if first() and first().kind == "engineer" and hovering.site and hovering.side != 0:
 			tip = "Right-click to capture    /    " + tip
+		elif hovering.kind == "pump" and hovering.side != 0:
+			tip = "Capture with an engineer    /    " + tip
 		elif first() and hovering.side == 1 and not hovering.site:
 			tip = "Right-click to attack    /    " + tip
 	if first():
@@ -850,11 +880,25 @@ func draw_field() -> void:
 					sub = "Restore power to resume service"
 		elif u.kind in ["carrier", "transport"]:
 			sub = "%d / 4 aboard    /    D to unload" % u.passengers.size()
+		var show_rank := selected.size() == 1 and u.mobile and C.DAMAGE.has(u.kind)
 		var card := Rect2(20, 803, 390, 76)
+		if show_rank:
+			card = card.grow_side(SIDE_TOP, 23)
 		surface(card, Color(INK, .96), 14, LINE, true)
 		region(card, "selection", "Right-click on the field to give orders" if u.mobile else "")
-		portrait(u.kind, Vector2(64, 840), 61)
-		label(text, 108, 835, 23, TEXT, true)
+		portrait(u.kind, Vector2(64, card.get_center().y), 61)
+		label(text, 108, card.position.y + 32, 23, TEXT, true)
+		if show_rank:
+			var rank: Dictionary = C.RANKS[u.rank]
+			var status: String = rank.name
+			if u.rank > 0:
+				status += "   +%d%% damage" % rank.bonus
+			label(status, 108, 836, 17, GOLD if u.rank else DIM, true)
+			var progress := "%d kills" % u.combat_kills
+			if u.rank + 1 < C.RANKS.size():
+				var next: Dictionary = C.RANKS[u.rank + 1]
+				progress = "%d/%d to %s" % [u.combat_kills, next.kills, next.name]
+			label(progress, 108, 836, 16, DIM, false, 279, HORIZONTAL_ALIGNMENT_RIGHT)
 		label(sub, 108, 859, 16, DIM)
 		if selected.size() == 1:
 			box(108, 868, 279 * (u.hp / u.max_hp), 2, GREEN)
@@ -966,7 +1010,11 @@ func draw_sidebar() -> void:
 	box(1484, 56, 92, 4, LINE)
 	box(1484, 56, 92 * minf(1., float(base.demand) / maxi(base.supply, 1)), 4, power)
 	region(Rect2(1478, 20, 101, 50), "power_info", "Power used / available")
-	region(Rect2(1348, 19, 130, 54), "cash_info", "Credits   /   Oil pumps pay automatically every 5 seconds")
+	region(
+		Rect2(1348, 19, 130, 54),
+		"cash_info",
+		"Capture oil pumps with engineers for 50 credits every 5 seconds each"
+	)
 	draw_radar()
 	draw_ability()
 	draw_tabs()

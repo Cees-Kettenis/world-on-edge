@@ -2,7 +2,9 @@
 
 ## Soundtrack and effects
 
-*Cold Iron* (112 BPM) and *Pressure* (128 BPM) are original instrumental industrial metal compositions for the menu and skirmish. The synth guitars, bass, drums, metallic percussion and five interface and flyby effects come from the offline generator in `tools/score.py`. The generator in `tools/unit_audio.py` synthesizes separate left and right footfalls for each troop type and eight vehicle and aircraft loops.
+*Cold Iron* (112 BPM) and *Pressure* (128 BPM) are original instrumental industrial metal compositions for the menu and skirmish. The synth guitars, bass, drums, metallic percussion and five interface and flyby effects come from the offline generator in `tools/score.py`. The generator in `tools/unit_audio.py` synthesizes eight vehicle and aircraft loops.
+
+Close-up footfalls use [42 Snow and Gravel Footsteps](https://opengameart.org/content/42-snow-and-gravel-footsteps) by Corsica_S, released under CC0 by qubodup. To regenerate them, extract the archive and run `python tools/footsteps.py /path/to/extracted/files` with NumPy, SciPy and SoundFile 0.13 or newer.
 
 ## Combat recordings
 
@@ -18,7 +20,7 @@ To regenerate the combat sounds, extract `Prepared SFX Library.7z` and `25-CC0-b
 
 The 116 voice clips use [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) with [English voices](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md). Heart handles command announcements. Infantry uses Michael, engineers use Emma, medics use Bella, pathfinders use Daniel and shield guards use Onyx. The construction crew uses George, miners use Eric, scout cars use Nova, armoured vehicles use Fenrir and carriers use Lewis. Drones use Kore, jets use Alice and airlifters use Liam. The model is released under Apache 2.0. The game ships the rendered audio and captions and runs fully offline.
 
-To regenerate the voices, install NumPy, SciPy, SoundFile and kokoro-onnx 0.6.1 in a Python 3.12 environment. Put `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the [model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) together in a directory. Run `python tools/radio.py /path/to/models` from the project root. For the score and interface sounds, install FFmpeg and run `python tools/score.py`. Run `python tools/unit_audio.py` to regenerate movement sounds. Reimport the audio in Godot and keep looping enabled on both songs and the eight engine sounds under `assets/audio/motion`.
+To regenerate the voices, install NumPy, SciPy, SoundFile and kokoro-onnx 0.6.1 in a Python 3.12 environment. Put `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the [model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) together in a directory. Run `python tools/radio.py /path/to/models` from the project root. For the score and interface sounds, install FFmpeg and run `python tools/score.py`. Run `python tools/unit_audio.py` to regenerate vehicle and aircraft loops. Reimport the audio in Godot and keep looping enabled on both songs and the eight engine sounds under `assets/audio/motion`.
 
 ## Art, type and engine
 

@@ -114,7 +114,7 @@ func test_unit_audio(s):
 			var key: String = mixer.response(kind, cue)
 			verify(mixer.captions.has(key) and mixer.clip(key).get_length() > .1, "Unit voice " + key)
 		if kind in s.C.ITEMS[2]:
-			for foot in 2:
+			for foot in 4:
 				var sound = mixer.clip("motion/%s_%d" % [kind, foot])
 				verify(not sound.loop and sound.get_length() > .1, "Footstep " + kind)
 		else:
@@ -130,6 +130,27 @@ func test_unit_audio(s):
 	verify(first_voice.playing and second_voice.playing, "Firing sounds can overlap")
 	verify(first_voice.stream != second_voice.stream, "Successive shots use separate takes")
 	verify(mixer.response("engineer", "move") != mixer.response("infantry", "move"), "Engineer has own voice")
+	var zoom = s.world.zoom
+	var walker = s.sim.add("infantry", 0, Vector2i(16, 48))
+	s.sim.order(walker, "move", Vector2i(20, 47))
+	s.movement.silence()
+	s.world.zoom = .82
+	s.sim.step()
+	s.movement.update(s.world, s.PLAY, [walker.id], mixer, .05)
+	verify(s.movement.last_walker == 0, "No footsteps at default zoom")
+	s.world.zoom = 2.
+	s.sim.step()
+	s.movement.update(s.world, s.PLAY, [walker.id], mixer, .05)
+	verify(s.movement.last_walker == walker.id, "Footsteps at close zoom")
+	var first_step = s.movement.last_step_tick
+	var engineer = s.sim.add("engineer", 0, Vector2i(17, 48))
+	s.sim.order(engineer, "move", Vector2i(20, 48))
+	s.sim.step()
+	s.movement.update(s.world, s.PLAY, [engineer.id], mixer, .05)
+	verify(s.movement.last_step_tick == first_step, "Switching troop types cannot stack steps")
+	s.sim.remove(walker)
+	s.sim.remove(engineer)
+	s.world.zoom = zoom
 	var moving = s.sim.add("armour", 0, Vector2i(16, 48))
 	s.sim.order(moving, "move", Vector2i(20, 47))
 	s.sim.step()

@@ -1,11 +1,13 @@
 extends Node
 ## Only mix movement inside the visible field. A platoon shares one engine per
-## vehicle type, and the closest walker of each type sets the footstep cadence.
+## vehicle type. At close zoom, one nearby walker sets the footstep cadence.
 const C = preload("res://game/catalog.gd")
 const E = preload("res://game/simulation/entity.gd")
 var engines: Dictionary[String, AudioStreamPlayer] = {}
 var last_tick := -1
-var last_steps := {}
+var last_step_tick := -10
+var last_walker := 0
+var last_stride := -1
 var levels := {}
 
 
@@ -13,7 +15,9 @@ func silence() -> void:
 	for player in engines.values():
 		player.stop()
 	levels.clear()
-	last_steps.clear()
+	last_step_tick = -10
+	last_walker = 0
+	last_stride = -1
 	last_tick = -1
 
 
@@ -38,7 +42,9 @@ func update(world, area: Rect2, selected: Array, mixer, delta: float) -> void:
 
 func sample(world, area: Rect2, selected: Array, mixer) -> void:
 	levels.clear()
-	var walkers := {}
+	var walker: E
+	var walker_level := 0.
+	var close_up := smoothstep(.90, 1.85, world.zoom)
 	var scores := {}
 	for u: E in world.sim.entities.values():
 		if not u.mobile or u.previous == u.pos or u.aboard or not world.can_see(u):
@@ -52,12 +58,14 @@ func sample(world, area: Rect2, selected: Array, mixer) -> void:
 		var level := (1. - .62 * distance) * clampf(world.zoom, .5, 1.3)
 		if u.id in selected:
 			level *= 1.45
+		if u.kind in C.ITEMS[2]:
+			if close_up > 0 and level > walker_level:
+				walker = u
+				walker_level = level
+			continue
 		if level <= scores.get(u.kind, 0.):
 			continue
 		scores[u.kind] = level
-		if u.kind in C.ITEMS[2]:
-			walkers[u.kind] = u
-			continue
 		if not engines.has(u.kind):
 			var player := AudioStreamPlayer.new()
 			player.stream = mixer.clip("motion/" + u.kind)
@@ -69,12 +77,13 @@ func sample(world, area: Rect2, selected: Array, mixer) -> void:
 			speed = u.speed
 		engines[u.kind].pitch_scale = .78 + .24 * clampf(speed / u.speed, 0., 1.)
 		levels[u.kind] = level * .33
-	for kind in walkers:
-		var u: E = walkers[kind]
-		var step := floori((u.stride + u.id * .13) * 2.)
-		var prior: Vector2i = last_steps.get(kind, Vector2i(-1, -1))
-		if step == prior.x or last_tick - prior.y < 3:
-			continue
-		last_steps[kind] = Vector2i(step, last_tick)
-		var gain: float = scores[kind] * .55 / sqrt(walkers.size())
-		mixer.sound("motion/%s_%d" % [kind, step % 2], linear_to_db(gain))
+	if not walker or last_tick - last_step_tick < 6:
+		return
+	var stride := floori(walker.stride * 1.4)
+	if walker.id == last_walker and stride == last_stride:
+		return
+	last_walker = walker.id
+	last_stride = stride
+	last_step_tick = last_tick
+	var gain := walker_level * close_up * .09
+	mixer.sound("motion/%s_%d" % [walker.kind, stride % 4], linear_to_db(gain))

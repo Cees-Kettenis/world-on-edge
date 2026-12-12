@@ -77,7 +77,7 @@ The example fits seven buildings, four posts and a perimeter with two three-cell
 
 Use the [original manual's construction and mining controls](https://manualzz.com/doc/24314810/westwood-studios-red-alert-2-user-manual) and the [refinery and barracks prerequisite for the factory](https://www.scribd.com/document/942336208/Rulesmd-ini-dat). Values below are World on Edge playtest proposals.
 
-Start with 4,000 credits, one working oil pump and a mobile construction vehicle. Each side owns the nearer pump. Every five seconds, each pump pays its current owner 50 credits. Select it and click Deploy or press D to deploy the HQ. A blocked footprint leaves the vehicle mobile. The starting vehicle counts as the HQ for defeat checks. Reveal the starting area and allow orders into unexplored terrain. Remember explored land and last-known buildings, but hide enemy units outside friendly vision.
+Start with 7,000 credits and a mobile construction vehicle. Select the vehicle and click Deploy or press D to deploy the HQ. Both oil pumps start neutral, one near each base. Capture either with an engineer. Each pump pays 50 credits for every five full seconds of continuous ownership. Recapturing a pump restarts its payout timer. A blocked footprint leaves the vehicle mobile. The starting vehicle counts as the HQ for defeat checks. Reveal the starting area and allow orders into unexplored terrain. Remember explored land and last-known buildings, but hide enemy units outside friendly vision.
 
 | Construction | Requires | Credits | Seconds | Power change | Opens |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -94,7 +94,7 @@ Start with 4,000 credits, one working oil pump and a mobile construction vehicle
 | Watchtower | Barracks | 200 | 8 | 0 | 19-cell sight radius |
 | Defence post | Barracks | 300 | 10 | −5 | Compact base defence, no build range |
 
-Without interruptions the first four structures cost 3,300 and take 80 seconds plus placement time. Power demand is 95 of 100. One engineer and a scout bring spending to 4,050. Oil income alone covers the difference after five seconds. Expect the first scout around 92 seconds. Another plant or a captured substation can cover the operations centre.
+Without interruptions the first four structures cost 3,300 and take 80 seconds plus placement time. Power demand is 95 of 100. One engineer and a scout bring spending to 4,050. That leaves 2,950 credits before the first ore delivery or oil payment. Expect the first scout around 92 seconds. Another plant or a captured substation can cover the operations centre.
 
 ### Sidebar construction
 
@@ -112,8 +112,8 @@ Damaged power plants generate proportionally less power. Under a deficit, halve 
 
 1. Placing a paid refinery dispatches one miner to the nearest reachable ore field. A captured refinery or China's free modular drop-off grants no miner. Miners consider all deposits on the map, including unexplored areas. The fog clears only as they travel. Right-click a deposit to give it priority while it has ore and remains reachable. After a move or rally order, miners resume work from their new position. Stop or Guard keeps them in place.
 2. Show a fill bar and visible cargo. At capacity return to the nearest reachable friendly refinery, unload and resume harvesting. Right-click a refinery to unload early for a proportional payout. The HQ cannot accept ore.
-3. Award 200 credits per full home load or 350 for rich ore. A partial delivery consumes only the ore carried. Clear the cargo exactly once. If the last refinery disappears, hold the load and notify the player. Resume when a refinery becomes available.
-4. Target a 20-second home round trip. The home field starts with two loads and replenishes one every 10 seconds. Each rich patch holds eight loads. If the field runs out or the route closes, switch to the shortest reachable route. When no route is available, alert the player once and retry every two seconds or as soon as the terrain opens.
+3. Award 400 credits per full home load or 800 for rich ore. Loading takes two seconds on regular ore and four seconds on rich ore. A partial delivery consumes only the ore carried. Clear the cargo exactly once. If the last refinery disappears, hold the load and notify the player. Resume when a refinery becomes available.
+4. Aim for a six to nine second round trip with a nearby refinery. The home field starts with four loads and replenishes one every four seconds up to that limit. Each rich patch holds eight loads. If the field runs out or the route closes, switch to the shortest reachable route. When no route is available, alert the player once and retry every two seconds or as soon as the terrain opens.
 
 Replace lost miners through the factory or a new paid refinery. Sell an eligible building or capture an oil pump for emergency funds. The HQ provides no passive income or free replacement miners.
 

@@ -7,7 +7,7 @@ var side: int
 var nation: int
 var home: Vector2i
 var ability: String
-var cash := 4000
+var cash := C.STARTING_CREDITS
 var supply := 0
 var demand := 0
 var counts := {}
@@ -18,7 +18,7 @@ var bonus := 0
 var earned := 0
 var oil_income := 0
 const OIL_PAYOUT := 50
-const OIL_SECONDS := 5
+const OIL_INTERVAL := 5 * HZ
 var captured := 0
 var kills := 0
 var uses := 0
@@ -111,10 +111,6 @@ func advance(sim) -> void:
 		boost -= 1
 		if ability == "grid" and boost == 200:
 			sim.notice(side, "grid", "Reserve power ends in 10 seconds")
-	if sim.tick % (HZ * OIL_SECONDS) == 0:
-		var payout: int = OIL_PAYOUT * counts.get("pump", 0)
-		cash += payout
-		oil_income += payout
 	var waiting := false
 	for i in queues.size():
 		var tab: int = (sim.tick + i) % queues.size()

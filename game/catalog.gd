@@ -152,6 +152,10 @@ const TIPS := {
 	"mcv": "Press D to deploy",
 	"hq": "Protect this building to stay in the match"
 }
+const STARTING_CREDITS := 7000
+const ORE_LOAD := {"ore": 400, "rich": 800}
+const ORE_RESERVE := {"ore": 4 * ORE_LOAD.ore, "rich": 8 * ORE_LOAD.rich}
+const ORE_REGROW_SECONDS := 4
 const COST := {
 	"medic": 300,
 	"pathfinder": 225,
@@ -266,7 +270,7 @@ const SPEED := {
 	"jet": 8.8,
 	"transport": 6.0,
 	"mcv": 2.3,
-	"miner": 2.5,
+	"miner": 3.0,
 	"infantry": 2.1,
 	"engineer": 2.35,
 	"scout": 4.6,
@@ -274,6 +278,11 @@ const SPEED := {
 	"drone": 5.1,
 	"carrier": 2.9
 }
+const RANKS := [
+	{"name": "Rookie", "kills": 0, "bonus": 0},
+	{"name": "Veteran", "kills": 1, "bonus": 20},
+	{"name": "Elite", "kills": 3, "bonus": 40},
+]
 const DAMAGE := {
 	"pathfinder": 11,
 	"guard": 18,

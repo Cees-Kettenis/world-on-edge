@@ -11,6 +11,7 @@ var max_hp: float
 var seen := [false, false]
 var mobile: bool
 var site: bool
+var captured_tick := 0
 var deposit: bool
 var speed: float
 var sight: float
@@ -34,6 +35,9 @@ var waypoints: Array[Vector2i] = []
 var rally := Vector2i(-1, -1)
 var timer := 0
 var cooldown := 0
+var combat_kills := 0
+var rank := 0
+var promoted_tick := -1
 var last_hit := -1000
 var cargo := 0
 var field_id := 0
@@ -49,7 +53,7 @@ func _init(number: int, type: String, owner: int, cell: Vector2i) -> void:
 	kind = type
 	side = owner
 	site = type in C.SITES
-	deposit = type in ["ore", "rich"]
+	deposit = C.ORE_LOAD.has(type)
 	mobile = C.SPEED.has(type)
 	var size: Vector2i = C.SIZE.get(kind, Vector2i.ONE)
 	bounds = Rect2i(cell, size)
@@ -65,11 +69,22 @@ func _init(number: int, type: String, owner: int, cell: Vector2i) -> void:
 		altitude = 1.62
 		previous_altitude = altitude
 	if deposit:
-		cargo = 2800 if kind == "rich" else 400
+		cargo = C.ORE_RESERVE[kind]
 
 
 func cell() -> Vector2i:
 	return Vector2i(pos.round())
+
+
+func damage() -> float:
+	return C.DAMAGE[kind] * (1.0 + C.RANKS[rank].bonus / 100.0)
+
+
+func record_kill(tick: int) -> void:
+	combat_kills += 1
+	if rank + 1 < C.RANKS.size() and combat_kills >= C.RANKS[rank + 1].kills:
+		rank += 1
+		promoted_tick = tick
 
 
 func stop() -> void:

@@ -7,12 +7,14 @@ Play a one-on-one skirmish against the computer on North Pass, Port Kestrel or C
 Open `project.godot` in Godot 4.7.2 and press **F5** to run the project. For a desktop release, extract the archive and follow `START-HERE.txt`. The game runs offline. Press **F11** for fullscreen or **F10** during a match to see the frame rate.
 
 1. Choose **Skirmish** and **Start skirmish**. The first match defaults to the US against Russia on North Pass. Choose Relaxed for a longer opening.
-2. Press **D** to deploy. Click **Power plant**, wait for it to finish, then click the same portrait and left-click a green footprint on the map.
+2. Both sides start with **7,000 credits**. Press **D** to deploy. Click **Power plant**, wait for it to finish, then click the same portrait and left-click a green footprint on the map.
 3. Add a refinery near the copper ore to start automatic deliveries. Build barracks, then press **A** or click **Special ability** under the minimap. Hover for the effect. The panel shows missing requirements and the two-minute cooldown. Build a war factory when you have both. Add a second power plant to support radar and aircraft.
-4. Each player starts with an oil pump that pays **50 credits every five seconds**. Select an engineer and right-click the other pump to capture it. Workshops repair nearby vehicles and substations supply power. Regular ore replenishes 200 credits every ten seconds. Miners automatically seek reachable ore across the map, even beyond explored ground. Right-click a deposit with a miner selected to prioritise it.
+4. An unclaimed oil pump sits near each base. Select an engineer and right-click a pump to capture it. Hold it for four uninterrupted seconds to complete the capture. Each captured pump pays **50 credits every five seconds** until the opponent takes it. Workshops repair nearby vehicles and substations supply power. A full miner delivers **400 credits** from regular ore or **800** from rich ore. Regular fields replenish one load every four seconds, up to four loads. Train a second miner at the war factory to fund several queues at once. Miners automatically seek reachable ore across the map, even beyond explored ground. Right-click a deposit with a miner selected to prioritise it.
 5. Train medics, pathfinders and shield guards under **E Units**. Use **W Sites** for bunkers, sky guards and watchtowers. You can build the **Radar station** after barracks and the **Airfield** after the war factory. Powered radar shows enemy contacts in sight. The map always accepts orders.
 6. Open **Y Air** to build a drone, strike jet or airlifter. Send a jet to a target and it returns to service automatically. Select troops and right-click a parked airlifter to board. Fly to open ground and press **D** after landing to unload.
 7. Protect your HQ and destroy the opposing one to win. If a construction vehicle is still undeployed, it counts as its owner's HQ.
+
+**Veterancy** rewards keeping individual troops, combat vehicles and jets alive. Destroy an enemy unit or armed defence to earn Veteran (+20% damage). Three kills in total earn Elite (+40% damage). One or two chevrons show the rank. Select a unit to see its progress. Both sides use the same rules, and new recruits start as Rookies.
 
 | Input | Action |
 | --- | --- |
@@ -34,7 +36,7 @@ Open `project.godot` in Godot 4.7.2 and press **F5** to run the project. For a d
 | K / L | Repair or sell a building |
 | Esc | Pause, change the mix, restart or surrender |
 
-Each unit type has its own field voice and movement sounds. The Effects slider controls footsteps, engines, firing and impacts. **Settings** also has independent music and radio levels. Press **Test radio** repeatedly to hear command, infantry, engineer, tank and pilot voices. The menu plays *Cold Iron*, and *Pressure* takes over in a match. See [credits](CREDITS.md) for the voice models and how to regenerate the soundtrack.
+Each unit type has its own field voice and movement sounds. Footsteps fade in when you zoom in on troops. The Effects slider controls footsteps, engines, firing and impacts. **Settings** also has independent music and radio levels. Press **Test radio** repeatedly to hear command, infantry, engineer, tank and pilot voices. The menu plays *Cold Iron*, and *Pressure* takes over in a match. See [credits](CREDITS.md) for the voice models and how to regenerate the soundtrack.
 
 ## Run from source
 

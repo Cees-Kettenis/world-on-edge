@@ -28,11 +28,7 @@ func _init(map: int, player: int, opponent: int, level: int, swap := false) -> v
 	var a := Field.mirror(Field.START) if swap else Field.START
 	players = [Base.new(0, player, a), Base.new(1, opponent, Field.mirror(a))]
 	for p in field.landmarks:
-		var kind: String = field.landmarks[p]
-		var owner := -1
-		if kind == "pump":
-			owner = 0 if p.distance_squared_to(a) < p.distance_squared_to(Field.mirror(a)) else 1
-		add(kind, owner, p)
+		add(field.landmarks[p], -1, p)
 	for side in 2:
 		vision[side].resize(10000)
 		known[side].resize(10000)
@@ -445,21 +441,19 @@ func work(u: E, drop_off: E = null) -> void:
 func interact(u: E, t: E) -> void:
 	match u.action:
 		"mine":
-			u.timer += 1
-			if u.timer % 2 == 0:
-				var limit := 350 if t.kind == "rich" else 200
-				var amount := mini(5, mini(t.cargo, limit - u.cargo))
-				t.cargo -= amount
-				u.cargo += amount
-				if t.cargo == 0 or u.cargo >= limit:
-					work(u)
+			var limit: int = C.ORE_LOAD[t.kind]
+			var amount := mini(10, mini(t.cargo, limit - u.cargo))
+			t.cargo -= amount
+			u.cargo += amount
+			if t.cargo == 0 or u.cargo >= limit:
+				work(u)
 		"unload":
 			if not u.cargo:
 				work(u)
 				return
 			var b := players[u.side]
 			var value := u.cargo
-			if b.bonus and value >= 200:
+			if b.bonus and value >= C.ORE_LOAD.ore:
 				b.bonus -= 1
 				value += 200
 			b.cash += value
@@ -475,6 +469,7 @@ func interact(u: E, t: E) -> void:
 			if u.timer >= 4 * HZ:
 				var old := t.side
 				t.side = u.side
+				t.captured_tick = tick
 				players[u.side].captured += 1
 				notice(old, "lost", "Site lost", t.pos)
 				notice(u.side, "capture", C.NAMES[t.kind] + " captured", t.pos)
@@ -563,7 +558,7 @@ func fire(u: E, all: Array) -> bool:
 		return false
 	if u.cooldown == 0:
 		start_shot(u, victim.pos)
-		victim.hp -= C.DAMAGE[u.kind]
+		victim.hp -= u.damage()
 		victim.last_hit = tick
 		if victim.action == "capture":
 			victim.timer = 0
@@ -576,6 +571,8 @@ func fire(u: E, all: Array) -> bool:
 			hit.emit(u, victim.pos, victim)
 		if victim.hp <= 0:
 			players[u.side].kills += 1
+			if u.mobile and victim.side == 1 - u.side and (victim.mobile or C.DAMAGE.has(victim.kind)):
+				u.record_kill(tick)
 	return u.action in ["advance", "attack", "suppress"]
 
 
@@ -662,9 +659,15 @@ func step() -> void:
 		u.previous = u.pos
 		u.previous_heading = u.heading
 		u.previous_altitude = u.altitude
-		if u.kind == "ore" and tick % (10 * HZ) == 0:
-			u.cargo = mini(u.cargo + 200, 400)
+		if u.kind == "ore" and tick % (C.ORE_REGROW_SECONDS * HZ) == 0:
+			u.cargo = mini(u.cargo + C.ORE_LOAD.ore, C.ORE_RESERVE.ore)
 		if u.side < 0 or u.hp <= 0 or u.aboard:
+			continue
+		if u.kind == "pump":
+			var held := tick - u.captured_tick
+			if held > 0 and held % Base.OIL_INTERVAL == 0:
+				players[u.side].cash += Base.OIL_PAYOUT
+				players[u.side].oil_income += Base.OIL_PAYOUT
 			continue
 		if u.repairing and tick % 4 == 0 and players[u.side].cash >= 2:
 			players[u.side].cash -= 2

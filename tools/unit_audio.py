@@ -1,4 +1,4 @@
-"""Render skirmish movement cues offline. No sampled recordings."""
+"""Render vehicle and aircraft loops offline."""
 from pathlib import Path
 
 import numpy as np
@@ -18,42 +18,15 @@ def noise(t, lo, hi):
     return x / np.std(x)
 
 
-def render(name, x, loop=False):
+def render(name, x):
     x = np.tanh(x)
-    if loop:
-        # Blend the overrun into the start, preserving the cadence at the seam.
-        n = SR // 2
-        ramp = np.linspace(0, np.pi / 2, n)
-        x[:n] = x[:n] * np.sin(ramp)**2 + x[-n:] * np.cos(ramp)**2
-        x = x[:-n]
-    else:
-        x[:48] *= np.linspace(0, 1, 48)
-        x[-360:] *= np.linspace(1, 0, 360)
+    # Blend the overrun into the start, preserving the cadence at the seam.
+    n = SR // 2
+    ramp = np.linspace(0, np.pi / 2, n)
+    x[:n] = x[:n] * np.sin(ramp)**2 + x[-n:] * np.cos(ramp)**2
+    x = x[:-n]
     x *= min(.86 / max(abs(x)), .19 / np.std(x))
     sf.write(OUT / (name + ".ogg"), x, SR, subtype="VORBIS", compression_level=.64)
-
-
-# Heel, toe, grit and the separate sound of gear settling on the next step.
-for kind, pitch, grit, gear, weight in [
-    ("infantry", 102, 2200, 540, .24),
-    ("engineer", 118, 1600, 1850, .39),
-    ("medic", 142, 3300, 780, .15),
-    ("pathfinder", 154, 4900, 360, .10),
-    ("guard", 74, 1250, 310, .48),
-]:
-    t = np.arange(int(SR * .32)) / SR
-    for foot in range(2):
-        f = pitch * (1 - .074 * foot)
-        x = .5 * noise(t, f*.6, f*1.7) * np.exp(-t*39)
-        x += .25 * np.sin(TAU*f*t) * np.exp(-t*46)
-        x += .18 * noise(t, 470, grit) * np.exp(-t*23)
-        x += .17 * noise(t, 130, 650) * np.exp(-((t-.063)/.031)**2)
-        for delay in rng.uniform(.01, .155, 10):
-            x += .08 * noise(t, 2300, 7400) * np.exp(-((t-delay)/.003)**2)
-        for delay, ratio in [(.046, 1), (.088, 1.53)]:
-            age = np.maximum(0, t - delay)
-            x += weight * np.sin(TAU * gear * ratio * age) * np.exp(-age*34)
-        render(f"{kind}_{foot}", x)
 
 
 t = np.arange(round(SR * 4.5)) / SR
@@ -76,7 +49,7 @@ for kind, rpm, tread, steel, whine in [
         a = t[:min(SR//9, len(x)-start)]
         clack = noise(a, 560, 4800) + np.sin(TAU*a*rng.uniform(490, 650))
         x[start:start+len(a)] += steel * clack * np.exp(-a * 79)
-    render(kind, x, True)
+    render(kind, x)
 
 for kind, fundamental, pulse, air in [
     ("drone", 145, 41, .045), ("jet", 586, 2, .21), ("transport", 64, 17, .13),
@@ -86,4 +59,4 @@ for kind, fundamental, pulse, air in [
     for h in (1, 2, 3, 5):
         x += (.045 if kind == "jet" else .12) * (np.sin(phase*h) + .6*np.sin(phase*h*1.013))/h
     x *= .74 + .26*np.sin(TAU*pulse*t)
-    render(kind, x, True)
+    render(kind, x)
