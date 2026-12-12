@@ -4,15 +4,17 @@ const C = preload("res://game/catalog.gd")
 const Mixer = preload("res://game/audio/mixer.gd")
 const FONT = preload("res://assets/fonts/Rajdhani-SemiBold.ttf")
 const HEAVY = preload("res://assets/fonts/Rajdhani-Bold.ttf")
-const INK := Color("0b151b")
-const BG := Color("12222b")
-const PANEL := Color("1d333c")
-const LINE := Color("34505a")
-const TEXT := Color("f0f2e8")
-const DIM := Color("a1babe")
+const INK := Color("0c1623")
+const BG := Color("101e2f")
+const PANEL := Color("1c2d42")
+const LINE := Color("364960")
+const TEXT := Color("f4f8ff")
+const DIM := Color("a5b9cf")
 const ORANGE := Color("ff7949")
-const GREEN := Color("80e0b7")
+const GREEN := Color("61e3c1")
 const RED := Color("ff8074")
+const GOLD := Color("f9c879")
+var styles := {}
 var mixer: Mixer
 var regions := []
 var pointer := Vector2.ZERO
@@ -23,6 +25,25 @@ func box(x: float, y: float, w: float, h: float, color: Color) -> Rect2:
 	var area := Rect2(x, y, w, h)
 	draw_rect(area, color)
 	return area
+
+
+# Cache the small palette of shared panel and button styles.
+func surface(area: Rect2, color: Color, radius := 10, edge := Color.TRANSPARENT, shadow := false) -> void:
+	var key := [color, radius, edge, shadow]
+	if not styles.has(key):
+		var style := StyleBoxFlat.new()
+		style.bg_color = color
+		style.set_corner_radius_all(radius)
+		style.corner_detail = 8
+		if edge.a:
+			style.border_color = edge
+			style.set_border_width_all(1)
+		if shadow:
+			style.shadow_size = 8
+			style.shadow_offset = Vector2(0, 3)
+			style.shadow_color = Color(0, 0, 0, .32)
+		styles[key] = style
+	draw_style_box(styles[key], area)
 
 
 func label(
@@ -49,8 +70,22 @@ func button(
 ) -> void:
 	var r := Rect2(x, y, w, h)
 	var over := r.has_point(pointer)
-	draw_rect(r, ORANGE.lightened(.15 if over else 0.0) if active else (LINE if over else PANEL))
-	label(title, x, y + h * .5 + 7, 22, INK if active else TEXT, true, w, HORIZONTAL_ALIGNMENT_CENTER)
+	surface(
+		r,
+		GREEN.lightened(.13 if over else 0.) if active else (LINE if over else PANEL),
+		9,
+		GREEN if over else Color.TRANSPARENT
+	)
+	label(
+		title,
+		x,
+		y + h * .5 + (6 if h < 40 else 7),
+		18 if h < 40 else 21,
+		INK if active else TEXT,
+		true,
+		w,
+		HORIZONTAL_ALIGNMENT_CENTER
+	)
 	region(r, code, hint)
 
 

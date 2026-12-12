@@ -15,6 +15,15 @@ var deposit: bool
 var speed: float
 var sight: float
 var heading := 0.0
+var previous_heading := 0.0
+var altitude := 0.0
+var previous_altitude := 0.0
+var bank := 0.0
+var flight_speed := 0.0
+var ground_speed := 0.0
+var rounds := 3
+var home_id := 0
+var stride := 0.0
 var action := "idle"
 var target := 0
 var destination := Vector2i(-1, -1)
@@ -30,6 +39,7 @@ var cargo := 0
 var field_id := 0
 var passengers: Array[int] = []
 var aboard := 0
+var placed_tick := -1
 var free_build := false
 var repairing := false
 
@@ -49,6 +59,11 @@ func _init(number: int, type: String, owner: int, cell: Vector2i) -> void:
 	hp = max_hp
 	speed = C.SPEED.get(type, 0)
 	sight = 17 if type in ["hq", "mcv", "drone"] else (13 if type == "scout" else 9)
+	if type in ["pathfinder", "lookout"]:
+		sight = 19
+	if type == "drone":
+		altitude = 1.62
+		previous_altitude = altitude
 	if deposit:
 		cargo = 2800 if kind == "rich" else 400
 
@@ -59,6 +74,7 @@ func cell() -> Vector2i:
 
 func stop() -> void:
 	action = "idle"
+	ground_speed = 0.0
 	target = 0
 	route.clear()
 	cursor = 0

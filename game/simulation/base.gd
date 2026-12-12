@@ -11,11 +11,14 @@ var cash := 4000
 var supply := 0
 var demand := 0
 var counts := {}
-var queues := [[], [], [], []]
+var queues := [[], [], [], [], []]
 var cooldown := 0
 var boost := 0
 var bonus := 0
 var earned := 0
+var oil_income := 0
+const OIL_PAYOUT := 50
+const OIL_SECONDS := 5
 var captured := 0
 var kills := 0
 var uses := 0
@@ -31,6 +34,10 @@ func _init(owner: int, country: int, start: Vector2i) -> void:
 
 func has(kind: String) -> bool:
 	return counts.get(kind, 0) > 0
+
+
+func radar_online() -> bool:
+	return (has("radar") or has("ops")) and supply >= demand
 
 
 func refresh(all: Array) -> void:
@@ -104,19 +111,21 @@ func advance(sim) -> void:
 		boost -= 1
 		if ability == "grid" and boost == 200:
 			sim.notice(side, "grid", "Reserve power ends in 10 seconds")
-	if sim.tick % HZ == 0:
-		cash += 4 * counts.get("pump", 0)
+	if sim.tick % (HZ * OIL_SECONDS) == 0:
+		var payout: int = OIL_PAYOUT * counts.get("pump", 0)
+		cash += payout
+		oil_income += payout
 	var waiting := false
-	for i in 4:
-		var tab: int = (sim.tick + i) % 4
+	for i in queues.size():
+		var tab: int = (sim.tick + i) % queues.size()
 		var job := current(tab)
 		if not job or job.held or missing(job.kind) != "":
+			continue
+		if demand > supply and tab == 4:
 			continue
 		if ready(tab) != "":
 			if tab >= 2 and sim.produce(side, job.kind):
 				queues[tab].pop_front()
-			continue
-		if demand > supply and job.kind == "drone":
 			continue
 		var rate := 1 if demand > supply else 2
 		if tab == 3 and boost > 0 and ability == "shift":

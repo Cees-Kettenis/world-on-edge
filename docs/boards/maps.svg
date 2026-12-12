@@ -11,7 +11,7 @@
     <g id="pump"><use xlink:href="#pad"/><text y="7" text-anchor="middle" font-size="20" font-weight="bold">P</text></g>
     <g id="work"><use xlink:href="#pad"/><text y="7" text-anchor="middle" font-size="20" font-weight="bold">W</text></g>
     <g id="sub"><use xlink:href="#pad"/><text y="7" text-anchor="middle" font-size="20" font-weight="bold">S</text></g>
-    <g id="start"><path fill="url(#grid)" d="M0 0H360V360H0Z"/><use xlink:href="#home" x="54" y="180"/><use xlink:href="#away" x="306" y="180"/><use xlink:href="#ore" x="54" y="124"/><use xlink:href="#ore" x="306" y="236"/></g>
+    <g id="start"><path fill="url(#grid)" d="M0 0H360V360H0Z"/><use xlink:href="#pump" x="45" y="220"/><use xlink:href="#pump" x="315" y="140"/><use xlink:href="#home" x="54" y="180"/><use xlink:href="#away" x="306" y="180"/><use xlink:href="#ore" x="54" y="124"/><use xlink:href="#ore" x="306" y="236"/></g>
     <g id="quay">
       <path d="M156 0H204V180H156Z" fill="#153749"/>
       <path d="M156 0V180M204 0V180" stroke="#8ba5a6" stroke-width="4"/>
@@ -37,7 +37,6 @@
     <rect width="360" height="360" fill="#536b5f"/>
     <use xlink:href="#quay"/><use xlink:href="#quay" transform="rotate(180 180 180)"/><use xlink:href="#start"/>
     <use xlink:href="#rich" x="113" y="45"/><use xlink:href="#rich" x="247" y="315"/>
-    <use xlink:href="#pump" x="235" y="57"/><use xlink:href="#pump" x="125" y="303"/>
     <use xlink:href="#sub" x="122" y="185"/><use xlink:href="#sub" x="238" y="175"/>
   </g>
   <g transform="translate(420 70)">
@@ -45,7 +44,6 @@
     <use xlink:href="#basin"/><use xlink:href="#basin" transform="rotate(180 180 180)"/><use xlink:href="#start"/>
     <use xlink:href="#rich" x="180" y="180"/><use xlink:href="#rich" x="180" y="140"/><use xlink:href="#rich" x="180" y="220"/>
     <use xlink:href="#work" x="180" y="68"/><use xlink:href="#work" x="180" y="292"/>
-    <use xlink:href="#pump" x="96" y="239"/><use xlink:href="#pump" x="264" y="121"/>
   </g>
   <g transform="translate(815 70)">
     <rect width="360" height="360" fill="#758b95"/>

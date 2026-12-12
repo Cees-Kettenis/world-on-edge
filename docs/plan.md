@@ -8,7 +8,7 @@
 | --- | --- |
 | [Opening, interface, art and sound](presentation.md) | Five-second intro, menu, setup, HUD, results, accessibility and first sound mix |
 | [Skirmish rules and content](skirmish.md) | Countries, special abilities, architecture, maps, ore, production, engineers and AI |
-| [Controls and story](design.md) | Classic mouse conventions, keyboard shortcuts and later campaign pitch |
+| [Controls and story](design.md) | Mouse controls, keyboard shortcuts and later campaign pitch |
 | [Engineering](engineering.md) | Godot structure, coding conventions, content workflow, tests and later LAN support |
 
 Use the [revised North Pass scale](concepts.md#north-pass-scale-revision) and [base layout](skirmish.md#room-to-build) for the first blockout.
@@ -35,7 +35,7 @@ If the same opening wins every time, change the distances, payouts or timings be
 
 ### 2. Make the opening playable
 
-- [ ] Implement the [classic controls](design.md#camera-and-controls) and [sidebar construction](skirmish.md#sidebar-construction). Test deployment, four tabs, progressive spending, hold, resume, refunds, placement, power, radar, rally points and ore collection.
+- [ ] Implement the [controls](design.md#camera-and-controls) and [sidebar construction](skirmish.md#sidebar-construction). Test deployment, five tabs, progressive spending, hold, resume, refunds, placement, power, radar, rally points and ore collection.
 - [ ] Add engineers and all three public site rules. Start with pumps and substations on Kestrel. Test the workshop on a small fixture.
 - [ ] Add contextual cursors, production sounds, ownership changes and low power feedback.
 
@@ -62,7 +62,7 @@ If the same opening wins every time, change the distances, payouts or timings be
 
 ### 5. Finish the experience from launch to rematch
 
-- [ ] Produce the chosen models, lighting, effects and animations. Implement the skippable intro, title, setup and settings. Finish HUD scaling, classic and alternate inputs and rebinding.
+- [ ] Produce the chosen models, lighting, effects and animations. Implement the skippable intro, title, setup and settings. Finish HUD scaling, mouse controls and rebinding.
 - [ ] Mix original music, map ambience, voice responses and alerts. Check subtitles, reduced motion, volume controls and saved preferences.
 - [ ] Play a clean exported build without the editor. Check every setup combination, repeat the 120 FPS test on each map on the home PC and run multiple rematches without restarting.
 

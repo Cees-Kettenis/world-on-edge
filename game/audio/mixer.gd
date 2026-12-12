@@ -3,9 +3,14 @@ extends Node
 var music := AudioStreamPlayer.new()
 var radio := AudioStreamPlayer.new()
 var effects: Array[AudioStreamPlayer] = []
+var shots: Array[AudioStreamPlayer] = []
+var next_shot := 0
+var combat_time := 0.0
 var volumes := {"Music": .54, "Radio": .84, "Effects": .57}
 var clips := {}
-var next_reply := 0
+var pending := ""
+var pending_until := 0
+var last_take := {}
 var priority := 0
 var captions: Dictionary = JSON.parse_string(
 	FileAccess.get_file_as_string("res://assets/audio/captions.json")
@@ -22,10 +27,11 @@ func _ready() -> void:
 			volumes[key] = config.get_value("volume", key, volumes[key])
 	add_child(music)
 	add_child(radio)
-	for i in 8:
-		var fx := AudioStreamPlayer.new()
-		add_child(fx)
-		effects.append(fx)
+	for pool in [effects, shots]:
+		for i in 8:
+			var fx := AudioStreamPlayer.new()
+			add_child(fx)
+			pool.append(fx)
 
 
 func set_volume(key: String, value: float) -> void:
@@ -46,6 +52,7 @@ func score(key: String) -> void:
 	if track == key:
 		return
 	radio.stop()
+	pending = ""
 	subtitle = ""
 	track = key
 	if DisplayServer.get_name() == "headless":
@@ -56,15 +63,36 @@ func score(key: String) -> void:
 
 
 func _process(delta: float) -> void:
-	duck = move_toward(duck, -9.0 if radio.playing else 0.0, delta * 34)
+	combat_time = maxf(0.0, combat_time - delta)
+	var target := -6.0 if combat_time > 0 else 0.0
+	if radio.playing:
+		target = -9.0
+	duck = move_toward(duck, target, delta * (180 if target < duck else 12))
 	music.volume_db = linear_to_db(maxf(.0001, volumes.Music)) - 6 + duck
 	radio.volume_db = linear_to_db(maxf(.0001, volumes.Radio)) - 2
 	if not radio.playing:
 		subtitle = ""
+		if pending:
+			var line := pending
+			pending = ""
+			if Time.get_ticks_msec() < pending_until:
+				say(line, 0)
 
 
 func sound(key: String, level := -9.0) -> void:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or volumes.Effects <= 0:
+		return
+	if key.begins_with("fire/"):
+		# Keep each attack audible even when all the footstep and impact voices are busy.
+		var player := shots[next_shot]
+		next_shot = (next_shot + 1) % shots.size()
+		var alternate: bool = last_take.get(key, false)
+		last_take[key] = not alternate
+		player.stream = clip(key + ("_2" if alternate else ""))
+		player.volume_db = linear_to_db(volumes.Effects) + level
+		player.pitch_scale = randf_range(.985, 1.015)
+		player.play()
+		combat_time = .72
 		return
 	for player in effects:
 		if not player.playing:
@@ -75,26 +103,42 @@ func sound(key: String, level := -9.0) -> void:
 			break
 
 
+func response(kind: String, order: String) -> String:
+	if order in ["mine", "claim", "rally"]:
+		return order
+	if kind != "infantry":
+		if order in ["guard", "stop"]:
+			order = "hold"
+		if order == "attack" and not captions.has("units/" + kind + "_attack"):
+			order = "move"
+	var key := order if kind == "infantry" else "units/" + kind + "_" + order
+	if captions.has(key):
+		return key
+	var count := 3 if kind == "infantry" else 2
+	var take: int = (last_take.get(key, randi_range(0, count - 1)) % count) + 1
+	last_take[key] = take
+	return key + str(take)
+
+
 func say(key: String, rank := 1) -> void:
-	if (
-		DisplayServer.get_name() == "headless"
-		or not key
-		or (rank == 0 and Time.get_ticks_msec() < next_reply)
-	):
+	if DisplayServer.get_name() == "headless" or not key:
 		return
 	if radio.playing and rank <= priority:
+		# Keep only the latest short acknowledgement. Alerts may interrupt it.
+		if rank == 0:
+			pending = key
+			pending_until = Time.get_ticks_msec() + 1150
 		return
-	if key in ["select", "move", "attack"]:
-		key += str(randi_range(1, 3))
+	pending = ""
 	priority = rank
-	next_reply = Time.get_ticks_msec() + 1550
 	subtitle = captions.get(key, "")
 	radio.stream = clip(key)
 	radio.play()
 
 
 func shutdown() -> void:
-	for player: AudioStreamPlayer in effects + [music, radio]:
+	pending = ""
+	for player: AudioStreamPlayer in effects + shots + [music, radio]:
 		player.stop()
 		player.stream = null
 	clips.clear()

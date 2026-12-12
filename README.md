@@ -8,25 +8,33 @@ Open `project.godot` in Godot 4.7.2 and press **F5** to run the project. For a d
 
 1. Choose **Skirmish** and **Start skirmish**. The first match defaults to the US against Russia on North Pass. Choose Relaxed for a longer opening.
 2. Press **D** to deploy. Click **Power plant**, wait for it to finish, then click the same portrait and left-click a green footprint on the map.
-3. Add a refinery near the copper ore to start automatic deliveries. Add barracks to unlock troops, walls and your national ability. Build a war factory when you have both. A second power plant helps keep radar online when you build the operations centre.
-4. Train an engineer and send them into a public building to take ownership. The workshop repairs nearby vehicles, the oil pump generates credits and the substation supplies power. Explore to find more ore.
-5. Protect your HQ and destroy the opposing one to win. If a construction vehicle is still undeployed, it counts as its owner's HQ.
+3. Add a refinery near the copper ore to start automatic deliveries. Build barracks, then press **A** or click **Special ability** under the minimap. Hover for the effect. The panel shows missing requirements and the two-minute cooldown. Build a war factory when you have both. Add a second power plant to support radar and aircraft.
+4. Each player starts with an oil pump that pays **50 credits every five seconds**. Select an engineer and right-click the other pump to capture it. Workshops repair nearby vehicles and substations supply power. Regular ore replenishes 200 credits every ten seconds. Miners automatically seek reachable ore across the map, even beyond explored ground. Right-click a deposit with a miner selected to prioritise it.
+5. Train medics, pathfinders and shield guards under **E Units**. Use **W Sites** for bunkers, sky guards and watchtowers. You can build the **Radar station** after barracks and the **Airfield** after the war factory. Powered radar shows enemy contacts in sight. The map always accepts orders.
+6. Open **Y Air** to build a drone, strike jet or airlifter. Send a jet to a target and it returns to service automatically. Select troops and right-click a parked airlifter to board. Fly to open ground and press **D** after landing to unload.
+7. Protect your HQ and destroy the opposing one to win. If a construction vehicle is still undeployed, it counts as its owner's HQ.
 
 | Input | Action |
 | --- | --- |
-| Left click, drag, Shift + click | Select, give contextual orders, box select or change your selection |
-| Right click, right or middle drag, wheel | Cancel or deselect, pan, zoom at the pointer |
-| Q / W / E / R | Base buildings, fortifications, troops, vehicles |
+| Left click, left drag, Shift + left click | Select, box select or toggle units. Click open ground to clear the selection |
+| Select barracks, factory or airfield, then left-click open ground | Set or move the rally flag. Newly produced units gather there. Use **Clear rally** to reset |
+| Right click | Move, interact, attack or set a rally point. Cancels an active placement or route preview |
+| Middle drag, arrows, wheel | Pan or zoom at the pointer |
+| A | Activate your national ability. China then places a refinery near a miner |
+| Q / W / E / R / Y | Base buildings, sites and defences, troops, vehicles, aircraft |
 | Right click a production tile | Pause an active job, then cancel and refund. Removes a queued copy first |
 | Ctrl + 1–9, number, double tap | Save, recall or centre a group |
-| Ctrl + Shift + click, Ctrl + click, Alt + click | Attack move, target a ground location or force movement |
-| Ctrl + Alt + click, hold Z and click | Escort an ally or plan waypoints |
-| D / S / G / X | Deploy or unload, stop, hold position, scatter |
+| Ctrl + Shift, Ctrl or Alt with right click | Attack move, target a ground location or force movement |
+| Ctrl + Alt + right click | Escort an ally |
+| Z or Route, click points, Enter or GO | Plot a numbered route on the field or minimap. Backspace undoes a point and Esc cancels. You can also hold Z and release to send |
+| Shift + right click ground or minimap | Append a waypoint to the current move order |
+| Minimap | Left-click or drag to navigate. Right-click to send selected units |
+| D / S / G / X | Deploy, unload or recall a jet / stop / hold position / scatter |
 | H / Space / F | Home, latest alert, follow selection |
 | K / L | Repair or sell a building |
 | Esc | Pause, change the mix, restart or surrender |
 
-**Settings** has independent music, radio and effects levels and a radio test. The menu plays *Cold Iron*, and *Pressure* takes over in a match. See [credits](CREDITS.md) for the voice models and how to regenerate the soundtrack.
+Each unit type has its own field voice and movement sounds. The Effects slider controls footsteps, engines, firing and impacts. **Settings** also has independent music and radio levels. Press **Test radio** repeatedly to hear command, infantry, engineer, tank and pilot voices. The menu plays *Cold Iron*, and *Pressure* takes over in a match. See [credits](CREDITS.md) for the voice models and how to regenerate the soundtrack.
 
 ## Run from source
 

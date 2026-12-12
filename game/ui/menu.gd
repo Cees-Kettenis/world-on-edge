@@ -5,6 +5,10 @@ signal launch
 var page := "home"
 var options: Dictionary
 var intro := 0.0
+var preview_index := 0
+const RADIO_TESTS := [
+	"welcome", "units/infantry_ready", "units/engineer_ready", "units/armour_ready", "units/jet_ready"
+]
 var fields := [Field.new(0), Field.new(1), Field.new(2)]
 
 
@@ -74,23 +78,34 @@ func _draw() -> void:
 
 
 func draw_settings() -> void:
-	box(100, 190, 644, 540, BG)
+	surface(Rect2(100, 190, 644, 540), Color(BG, .96), 17, LINE, true)
 	label("AUDIO MIX", 136, 249, 32, ORANGE, true)
 	sliders(136, 290, 572)
 	label("COLD IRON     /     PRESSURE", 136, 526, 25, TEXT, true)
 	label("Original industrial metal score", 136, 559, 23, DIM)
-	label("Radio voices     Cori and Bryce", 136, 614, 22)
+	label("Radio    /    Command and unit voices", 136, 614, 22)
 	button("sample", "TEST RADIO", 136, 643, 204, 48)
-	box(770, 190, 730, 540, BG)
-	label("CLASSIC CONTROLS", 810, 249, 32, ORANGE, true)
+	label(
+		"Next    /    " + ["Command", "Infantry", "Engineer", "Tank crew", "Pilot"][preview_index],
+		363,
+		675,
+		20,
+		DIM
+	)
+	surface(Rect2(770, 190, 730, 540), Color(BG, .96), 17, LINE, true)
+	label("CONTROLS", 810, 249, 32, ORANGE, true)
 	var y := 297
 	for row in [
-		"Left click     /     drag|Select, order or draw a box",
-		"Right click     /     drag|Cancel or pan",
-		"Q   W   E   R|Production tabs",
+		"Left click     /     drag|Select a unit or draw a box",
+		"Right click|Move, interact or cancel placement",
+		"Middle drag   /   arrows|Pan the camera",
+		"A|Activate national ability",
+		"Q   W   E   R   Y|Base, sites, troops, vehicles, air",
+		"Z   /   Enter|Plot waypoints or send route",
+		"Shift + right click|Append waypoint",
 		"D   /   S   /   G|Deploy, stop or guard",
 		"Ctrl + number|Assign group, number recalls",
-		"Ctrl + Shift + click|Attack move",
+		"Ctrl + Shift + right click|Attack move",
 		"H   /   Space|Home or latest alert",
 		"K   /   L|Repair or sell",
 		"Mouse wheel|Zoom at cursor",
@@ -98,11 +113,11 @@ func draw_settings() -> void:
 	]:
 		label(row.get_slice("|", 0), 810, y, 22)
 		label(row.get_slice("|", 1), 1100, y, 22, DIM)
-		y += 43
+		y += 31
 
 
 func draw_setup() -> void:
-	box(100, 183, 654, 642, BG)
+	surface(Rect2(100, 183, 654, 642), Color(BG, .96), 17, LINE, true)
 	var f: Field = fields[options.map]
 	label(C.MAPS[f.index][0].to_upper(), 144, 240, 37, TEXT, true)
 	button("left", "<", 584, 202, 54, 46)
@@ -144,7 +159,7 @@ func draw_setup() -> void:
 		604,
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
-	box(780, 183, 720, 549, BG)
+	surface(Rect2(780, 183, 720, 549), Color(BG, .96), 17, LINE, true)
 	for i in 2:
 		var key := "enemy" if i else "player"
 		var row: Array = C.NATIONS[options[key]]
@@ -160,7 +175,7 @@ func draw_setup() -> void:
 		label(row[0], 816, y + 53, 44, TEXT, true)
 		button(key + "-", "<", 1330, y + 9, 54, 46)
 		button(key + "+", ">", 1396, y + 9, 54, 46)
-		label(row[2], 817, y + 92, 25, ORANGE, true)
+		label(row[2] + "    /    A" if i == 0 else row[2], 817, y + 92, 25, ORANGE, true)
 		label(row[3], 817, y + 121, 21, DIM)
 		box(817, y + 147, 636, 1, LINE)
 	label("AI LEVEL", 817, 622, 21, DIM, true)
@@ -202,7 +217,9 @@ func _input(event: InputEvent) -> void:
 		"setup", "home", "settings":
 			page = code
 		"sample":
-			mixer.say("welcome", 3)
+			mixer.radio.stop()
+			mixer.say(RADIO_TESTS[preview_index], 3)
+			preview_index = (preview_index + 1) % RADIO_TESTS.size()
 		"left", "right":
 			options.map = posmod(options.map + (1 if code == "right" else -1), 3)
 		"swap":

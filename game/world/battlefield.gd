@@ -9,8 +9,8 @@ var art := Art.new()
 var sim: Match
 var camera := Camera3D.new()
 var focus: Vector2
-var zoom := 1.0
-var target_zoom := 1.0
+var zoom := .82
+var target_zoom := .82
 var anchor := Vector2.ZERO
 var views := {}
 
@@ -18,7 +18,7 @@ var fog: ImageTexture
 var last_tick := -1
 var rng := RandomNumberGenerator.new()
 var batches := {}
-var fx := []
+var effects := preload("res://game/world/effects.gd").new()
 var ground_noise := NoiseTexture2D.new()
 var pads := {}
 var lanes: Node3D
@@ -57,12 +57,16 @@ func setup(match_state: Match) -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(sun)
 	make_map()
-	sim.hit.connect(tracer)
+	add_child(effects)
+	sim.hit.connect(effects.shot)
 	sync(1)
 
 
 func orient() -> void:
 	camera.size = 32.0 / zoom
+	# Keep border cells in reach without letting the camera drift past the playable land.
+	var inset := Vector2.ONE * camera.size * .24
+	focus = focus.clamp(inset, Vector2.ONE * 99 - inset)
 	var center := Vector3(focus.x, 0, focus.y) + Vector3(1, 0, -1).normalized() * (camera.size * 132 / 900)
 	camera.position = center + Vector3(60, 59.41, 60)
 	camera.look_at(center)
@@ -86,7 +90,7 @@ func pan(amount: Vector2) -> void:
 
 
 func scroll(factor: float, mouse: Vector2) -> void:
-	target_zoom = clampf(target_zoom * factor, .67, 2.25)
+	target_zoom = clampf(target_zoom * factor, .50, 2.25)
 	anchor = mouse
 
 
@@ -151,7 +155,7 @@ func make_map() -> void:
 	)
 	mat.set_shader_parameter("earth", Color.hex((C.MAPS[index][3] << 8) | 255))
 	mat.set_shader_parameter("region", index)
-	make_plane(mat, 160, -.025)
+	make_plane(mat, 272, -.025)
 	fog = ImageTexture.create_from_image(
 		Image.create_from_data(100, 100, false, Image.FORMAT_R8, sim.vision[0])
 	)
@@ -286,7 +290,7 @@ func connect_yards() -> void:
 	add_child(lanes)
 	var yards := []
 	for u: E in sim.entities.values():
-		if u.side != 0 or u.mobile or u.site or u.kind in ["wall", "post"]:
+		if u.side != 0 or u.mobile or u.site or u.kind in C.DEFENCES:
 			continue
 		var nearest: E
 		for other: E in yards:
@@ -327,6 +331,7 @@ func exhaust(node: Node3D, u: E) -> void:
 		}[u.kind]
 	puff.position = Vector3(1, 0, -1).normalized() * (outlet.x - .46) + Vector3.UP * (outlet.y + 1.12)
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	puff.name = "Exhaust"
 	node.add_child(puff)
 
 
@@ -353,16 +358,19 @@ func create_view(u: E) -> Node3D:
 	if u.mobile or u.deposit:
 		var span: float = 3.64 if u.deposit else art.UNITS[u.kind][4] * 1.14
 		var shade := decal("unit", Vector2.ONE * span)
-		if u.kind == "drone":
-			shade.position.y -= 1.62
+		if u.kind in C.FLYERS:
+			shade.name = "Shadow"
+			shade.top_level = true
 		node.add_child(shade)
 	else:
 		node.add_child(decal("base", Vector2(u.bounds.size) * 1.58))
 		if u.kind in ["power", "factory", "refinery"]:
 			exhaust(node, u)
+		if u.placed_tick >= 0:
+			effects.begin_assembly(u, node)
 	add_child(node)
 	node.set_meta("owner", u.side)
-	node.set_meta("reverse", cos(u.heading) + sin(u.heading) < 0)
+
 	views[u.id] = node
 	return node
 
@@ -371,9 +379,14 @@ func sync(alpha: float) -> void:
 	if roads_revision != sim.field.revision:
 		roads_revision = sim.field.revision
 		connect_yards()
+	for id in effects.pending_impacts.keys():
+		if sim.tick + alpha >= effects.pending_impacts[id] or sim.winner != -1:
+			effects.pending_impacts.erase(id)
+			views[id].queue_free()
+			views.erase(id)
 	if last_tick != sim.tick:
 		for id in views.keys():
-			if not sim.entities.has(id):
+			if not sim.entities.has(id) and not effects.pending_impacts.has(id):
 				views[id].queue_free()
 				views.erase(id)
 		if sim.tick / 5 != last_tick / 5 or last_tick < 0:
@@ -394,26 +407,34 @@ func sync(alpha: float) -> void:
 			views[u.id].mesh = model(u)
 			view.set_meta("owner", u.side)
 		var p := u.previous.lerp(u.pos, alpha)
-		view.position = Vector3(p.x, 1.62 if u.kind == "drone" else 0.0, p.y)
+		var height := lerpf(u.previous_altitude, u.altitude, alpha)
+		view.position = Vector3(p.x, height, p.y)
 		if u.mobile:
-			var facing := Vector2.from_angle(u.heading)
-			var reverse := facing.x + facing.y < 0
-			var mirrored := facing.x - facing.y < 0
-			if view.get_meta("reverse", false) != reverse:
-				views[u.id].mesh = model(u)
-				view.set_meta("reverse", reverse)
-			view.transform.basis = (
-				Basis(Vector3(0, 0, 1), Vector3.UP, Vector3(1, 0, 0)) if mirrored else Basis.IDENTITY
-			)
+			var heading := lerp_angle(u.previous_heading, u.heading, alpha)
+			if u.kind in C.FLYERS:
+				var shade := view.get_node("Shadow") as Node3D
+				shade.global_position = Vector3(p.x - height * .19, .012, p.y + height * .13)
+			if u.kind in C.PLANES:
+				var pitch := clampf((u.altitude - u.previous_altitude) * 1.5, -.24, .24)
+				view.rotation = Vector3(pitch, -PI * .5 - heading, -u.bank)
+			else:
+				var facing := posmod(roundi(heading * 4 / PI) + 1, 8)
+				var step := -1
+				if u.kind in C.ITEMS[2] and u.previous.distance_squared_to(u.pos) > .0001:
+					step = floori((u.stride - p.distance_to(u.pos) + u.id * .13) * 6.0) % 6
+				var pose := facing * 10 + step
+				if view.get_meta("pose", -20) != pose:
+					views[u.id].mesh = art.moving(u.kind, u.side, facing, step)
+					view.set_meta("pose", pose)
+					view.transform.basis = (
+						Basis(Vector3(0, 0, 1), Vector3.UP, Vector3(1, 0, 0))
+						if facing in [3, 4, 5]
+						else Basis.IDENTITY
+					)
 		if u.deposit:
 			view.scale = Vector3.ONE * (.4 if not u.cargo else 1.0)
-	while fx and sim.tick - fx.front()[0] > 6:
-		fx.pop_front()
+	effects.update(sim.tick + alpha)
 
 
 func can_see(u: E) -> bool:
 	return not u.aboard and (u.side == 0 or sim.visible(0, u.cell()) or (not u.mobile and u.seen[0]))
-
-
-func tracer(a: Vector2, b: Vector2, death: bool) -> void:
-	fx.append([sim.tick, a, b, death])

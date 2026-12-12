@@ -57,6 +57,8 @@ The macOS alpha uses an ad-hoc signature and has no notarization.
 
 Choose Skirmish, then Start Skirmish. Press D to deploy and build a power plant.
 Click the completed building in the sidebar, then click a green footprint to place it.
+Left-click to select, right-click to move or interact. Middle-drag to pan.
+Build barracks and press A to use the special ability below the minimap.
 Press Esc to pause. See Settings on the main menu for controls and audio levels.
 EOF
 

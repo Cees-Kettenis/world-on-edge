@@ -2,17 +2,27 @@
 
 ## Soundtrack and effects
 
-*Cold Iron* (112 BPM) and *Pressure* (128 BPM) are original instrumental industrial metal compositions for the menu and skirmish. The synth guitars, bass, drums, metallic percussion and six effects come from the offline generator in `tools/score.py`. No external song recordings or sampled game dialogue are included.
+*Cold Iron* (112 BPM) and *Pressure* (128 BPM) are original instrumental industrial metal compositions for the menu and skirmish. The synth guitars, bass, drums, metallic percussion and five interface and flyby effects come from the offline generator in `tools/score.py`. The generator in `tools/unit_audio.py` synthesizes separate left and right footfalls for each troop type and eight vehicle and aircraft loops.
+
+## Combat recordings
+
+The game uses edited samples from three CC0 collections.
+
+- [The Free Firearm Sound Library](https://opengameart.org/node/21826) by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney supplies individual shots and sustained bursts.
+- [Cannon Shot](https://freesound.org/people/qubodup/sounds/187767/) by qubodup supplies the two cannon blasts and their echoes.
+- [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx) by rubberduck supplies the low end of the cannon and the impact effects.
+
+To regenerate the combat sounds, extract `Prepared SFX Library.7z` and `25-CC0-bang-sfx.zip` into one source directory and save the [high-quality MP3 preview](https://cdn.freesound.org/previews/187/187767_71257-hq.mp3) there as `cannon.mp3`. Install NumPy, SciPy and SoundFile 0.13 or newer. Run `python tools/fire_audio.py /path/to/sources` from the project root, then let Godot reimport the Ogg files.
 
 ## Radio
 
-Command uses [Cori high](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/cori/high) and field units use [Bryce medium](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/bryce/medium). Both synthetic voices are listed as public domain in [Bryce Beattie's voice catalogue](https://brycebeattie.com/files/tts/). Piper generated the 38 original lines offline. The game ships rendered audio and captions. Neither the inference engine nor model weights are included.
+The 116 voice clips use [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) with [English voices](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md). Heart handles command announcements. Infantry uses Michael, engineers use Emma, medics use Bella, pathfinders use Daniel and shield guards use Onyx. The construction crew uses George, miners use Eric, scout cars use Nova, armoured vehicles use Fenrir and carriers use Lewis. Drones use Kore, jets use Alice and airlifters use Liam. The model is released under Apache 2.0. The game ships the rendered audio and captions and runs fully offline.
 
-To regenerate audio from the project root, use Python 3.12 with NumPy, SciPy, SoundFile, piper-tts 1.9.1 and FFmpeg. Place each ONNX model and its matching configuration together in a directory as `cori.onnx`, `cori.onnx.json`, `bryce.onnx` and `bryce.onnx.json`. Run `python tools/radio.py /path/to/models` and `python tools/score.py`, then reimport in Godot. Keep looping enabled for the two songs.
+To regenerate the voices, install NumPy, SciPy, SoundFile and kokoro-onnx 0.6.1 in a Python 3.12 environment. Put `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the [model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) together in a directory. Run `python tools/radio.py /path/to/models` from the project root. For the score and interface sounds, install FFmpeg and run `python tools/score.py`. Run `python tools/unit_audio.py` to regenerate movement sounds. Reimport the audio in Godot and keep looping enabled on both songs and the eight engine sounds under `assets/audio/motion`.
 
 ## Art, type and engine
 
-The building, unit, ground and scenery artwork was generated with OpenAI image generation for this project. The title map comes from the project's original menu study. Godot draws the interface, effects and terrain.
+The building, unit, walk cycle, explosion, ground and scenery artwork was generated with OpenAI image generation for this project. The title map comes from the project's original menu study. Godot draws the interface, effects and terrain.
 
 Rajdhani by Indian Type Foundry is distributed under the SIL Open Font License 1.1. See `assets/fonts/OFL.txt` in the source or `OFL.txt` in the desktop archive.
 

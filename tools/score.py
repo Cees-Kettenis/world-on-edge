@@ -110,8 +110,17 @@ def compose(name, bpm, root, sections):
                     put(k+beat+3,lead,.066,-.53)
     save(name,mix*1.18)
 
-for key,kind in [('impact','kick'),('place','clank'),('hit','snare')]:
-    save(key,drum(kind)[:SR//2])
+def flyby_effect():
+    rng = np.random.default_rng(882)
+    t = times(2.1)
+    flyby = band(rng.normal(size=len(t)),75,1700)
+    whine = np.sin(TAU*(545*t-54*t*t))
+    save('flyby',(flyby*2.6+whine*.054)*np.sin(np.pi*t/2.1)**3)
+
+# Keep the drum order stable so the seeded music renders consistently.
+kick, clank, snare = (drum(kind) for kind in ('kick', 'clank', 'snare'))
+flyby_effect()
+save('place',clank[:SR//2])
 for key,f in [('tap',780),('cash',1310),('ping',490)]:
     t=times(.26)
     save(key,(np.sin(TAU*f*t)+.52*np.sin(TAU*f*1.51*t))*np.exp(-t*(60 if key=='tap' else 24)))

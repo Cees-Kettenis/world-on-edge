@@ -9,7 +9,15 @@ var push := 0
 var phase := 0
 const PLAN := ["power", "refinery", "barracks", "factory", "power", "ops"]
 const OFFSETS := [
-	Vector2i(-5, -4), Vector2i(-2, 5), Vector2i(5, 0), Vector2i(-1, -6), Vector2i(5, 5), Vector2i(-6, 4)
+	Vector2i(-5, -4),
+	Vector2i(-2, 5),
+	Vector2i(5, 0),
+	Vector2i(-1, -6),
+	Vector2i(5, 5),
+	Vector2i(-6, 4),
+	Vector2i(2, -7),
+	Vector2i(-7, 0),
+	Vector2i(2, 6)
 ]
 
 
@@ -38,6 +46,7 @@ func think(sim) -> void:
 		sim.deploy(side)
 		return
 	var army := []
+	var jets := []
 	var crew := []
 	var deposits := []
 	var threats := []
@@ -56,9 +65,11 @@ func think(sim) -> void:
 			threats.append(u)
 		if u.side != side or u.aboard:
 			continue
-		if u.kind == "engineer":
+		if u.kind == "jet":
+			jets.append(u)
+		elif u.kind == "engineer":
 			crew.append(u)
-		elif C.DAMAGE.has(u.kind) and u.mobile:
+		elif u.mobile and (C.DAMAGE.has(u.kind) or u.kind == "medic"):
 			army.append(u)
 	var item := b.ready(0)
 	if item:
@@ -75,14 +86,22 @@ func think(sim) -> void:
 		b.click(b.current(0).kind, true)
 		b.click(b.current(0).kind, true)
 	if b.ready(1):
-		build(sim, b, "post", 3)
-	elif b.has("ops") and not b.has("post") and b.cash > 850:
-		b.queue("post")
+		build(sim, b, b.ready(1), 6 if b.ready(1) == "airfield" else 3)
+	elif b.has("ops") and not b.current(1):
+		if not b.has("airfield") and b.cash > 450:
+			b.queue("airfield")
+		elif not b.has("bunker") and b.cash > 850:
+			b.queue("bunker")
+		elif not b.has("skyguard") and b.cash > 900 and b.supply - b.demand >= 15:
+			b.queue("skyguard")
+	if b.has("airfield") and not b.current(4) and jets.size() < 2 and b.cash >= 350:
+		b.queue("jet")
 	if b.has("barracks") and not b.current(2) and b.cash > 100:
 		if fields and crew.is_empty() and (b.captured < 2 or phase % 5 == 0):
 			b.queue("engineer")
 		elif army.size() < 22 and (not b.has("factory") or b.cash > 430):
-			b.queue("infantry")
+			var troop: String = ["infantry", "guard", "medic", "infantry", "pathfinder"][army.size() % 5]
+			b.queue(troop if b.cash > 650 else "infantry")
 	if b.has("factory") and not b.current(3) and army.size() < 25:
 		if not b.has("miner") or (b.counts.get("miner", 0) < 2 and b.cash > 720):
 			b.queue("miner")
@@ -110,6 +129,9 @@ func think(sim) -> void:
 			sim.ability(side)
 	var attack: bool = sim.tick >= push and army.size() >= [4, 4, 3][level]
 	var goal: Vector2i = sim.field.mirror(b.home)
+	for jet: E in jets:
+		if jet.action == "idle":
+			sim.order(jet, "advance", threats[0].cell() if threats else goal)
 	for u: E in army:
 		if threats and u.pos.distance_to(Vector2(b.home)) < 22:
 			sim.order(u, "advance", threats[0].cell())

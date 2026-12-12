@@ -45,19 +45,34 @@ const NATIONS := [
 	["Mexico", "Independent", "Public works", "Two engineers report to headquarters.", "works", 0xc6956a],
 ]
 const MAPS := [
-	["Port Kestrel", "Baltic coast", "Two crossings. Choose between rich ore and an oil pump.", 0x72835e],
+	["Port Kestrel", "Baltic coast", "Two crossings and a substation on each bank.", 0x72835e],
 	["Copper Basin", "High desert", "The largest ore deposits sit in the open central basin.", 0xbb8a5b],
 	["North Pass", "Northern highlands", "Three narrow passes lead to a shared workshop.", 0xbeced5],
 ]
 const DIFFICULTY := ["Relaxed", "Standard", "Hard"]
-const TABS := ["Q  Base", "W  Fort", "E  Troops", "R  Garage"]
+const TABS := ["Q Base", "W Sites", "E Units", "R Mech", "Y Air"]
 const ITEMS := [
 	["power", "barracks", "refinery", "factory", "ops"],
-	["wall", "post"],
-	["infantry", "engineer"],
-	["miner", "scout", "armour", "drone", "carrier"]
+	["wall", "post", "radar", "airfield", "bunker", "skyguard", "lookout"],
+	["infantry", "engineer", "medic", "pathfinder", "guard"],
+	["miner", "scout", "armour", "carrier"],
+	["drone", "jet", "transport"]
 ]
+const DEFENCES := ["post", "wall", "bunker", "skyguard", "lookout"]
+const PRODUCERS := ["barracks", "factory", "airfield"]
+const PLANES := ["jet", "transport"]
+const FLYERS := ["drone", "jet", "transport"]
 const NAMES := {
+	"medic": "Medic",
+	"pathfinder": "Pathfinder",
+	"guard": "Shield guard",
+	"bunker": "Bunker",
+	"skyguard": "Sky guard",
+	"lookout": "Watchtower",
+	"radar": "Radar station",
+	"airfield": "Airfield",
+	"jet": "Strike jet",
+	"transport": "Airlifter",
 	"mcv": "Construction vehicle",
 	"hq": "Headquarters",
 	"power": "Power plant",
@@ -81,6 +96,16 @@ const NAMES := {
 	"rich": "Rich ore"
 }
 const REQUIRE := {
+	"medic": ["barracks"],
+	"pathfinder": ["barracks"],
+	"guard": ["barracks"],
+	"bunker": ["barracks"],
+	"skyguard": ["factory"],
+	"lookout": ["barracks"],
+	"radar": ["barracks"],
+	"airfield": ["factory"],
+	"jet": ["airfield"],
+	"transport": ["airfield"],
 	"power": ["hq"],
 	"barracks": ["power"],
 	"refinery": ["power"],
@@ -93,15 +118,25 @@ const REQUIRE := {
 	"miner": ["factory"],
 	"scout": ["factory"],
 	"armour": ["factory"],
-	"drone": ["factory", "ops"],
+	"drone": ["airfield"],
 	"carrier": ["factory", "ops"]
 }
 const TIPS := {
+	"medic": "Heals a nearby wounded soldier",
+	"pathfinder": "Fast scout with long sight",
+	"guard": "Durable front line infantry",
+	"bunker": "Durable defence against ground units",
+	"skyguard": "Airborne targets only  /  15 power",
+	"lookout": "Reveals terrain within 19 cells",
+	"radar": "Long-range vision and radar contacts  /  20 power",
+	"airfield": "Build aircraft in the Air tab  /  30 power",
+	"jet": "Select a target for a sortie  /  D recalls",
+	"transport": "Lands on open ground  /  D unloads four troops",
 	"power": "+100 power at full health",
-	"barracks": "Train infantry and engineers",
+	"barracks": "Train infantry and support troops",
 	"refinery": "Includes a miner  /  15 power",
 	"factory": "Produces vehicles  /  60 power",
-	"ops": "Live radar, drones and carriers  /  50 power",
+	"ops": "Live radar and carriers  /  50 power",
 	"wall": "Drag in a straight line to extend a wall",
 	"post": "Guards nearby ground  /  5 power",
 	"infantry": "Mobile ground unit",
@@ -111,13 +146,23 @@ const TIPS := {
 	"armour": "Heavy ground unit",
 	"drone": "Airborne vision",
 	"carrier": "Carries four troops  /  D unloads",
-	"pump": "+4 credits per second",
+	"pump": "50 credits every 5 seconds",
 	"workshop": "Repairs nearby vehicles",
 	"substation": "+75 power",
-	"mcv": "Press D or click again to deploy",
+	"mcv": "Press D to deploy",
 	"hq": "Protect this building to stay in the match"
 }
 const COST := {
+	"medic": 300,
+	"pathfinder": 225,
+	"guard": 375,
+	"bunker": 500,
+	"skyguard": 550,
+	"lookout": 200,
+	"radar": 500,
+	"airfield": 1100,
+	"jet": 900,
+	"transport": 800,
 	"power": 400,
 	"barracks": 500,
 	"refinery": 1400,
@@ -134,6 +179,16 @@ const COST := {
 	"carrier": 1200
 }
 const SECONDS := {
+	"medic": 10,
+	"pathfinder": 8,
+	"guard": 13,
+	"bunker": 16,
+	"skyguard": 16,
+	"lookout": 8,
+	"radar": 14,
+	"airfield": 26,
+	"jet": 20,
+	"transport": 18,
 	"power": 12,
 	"barracks": 15,
 	"refinery": 25,
@@ -149,8 +204,22 @@ const SECONDS := {
 	"drone": 14,
 	"carrier": 30
 }
-const DEMAND := {"barracks": 20, "refinery": 15, "factory": 60, "ops": 50, "post": 5}
+const DEMAND := {
+	"skyguard": 15,
+	"radar": 20,
+	"airfield": 30,
+	"barracks": 20,
+	"refinery": 15,
+	"factory": 60,
+	"ops": 50,
+	"post": 5
+}
 const SIZE := {
+	"bunker": Vector2i.ONE,
+	"lookout": Vector2i.ONE,
+	"skyguard": Vector2i.ONE,
+	"radar": Vector2i(2, 2),
+	"airfield": Vector2i(4, 3),
 	"hq": Vector2i(3, 3),
 	"factory": Vector2i(3, 3),
 	"refinery": Vector2i(3, 2),
@@ -166,6 +235,16 @@ const SIZE := {
 const SITES := ["pump", "workshop", "substation"]
 const VEHICLES := ["miner", "scout", "armour", "carrier", "mcv"]
 const HEALTH := {
+	"medic": 85,
+	"pathfinder": 80,
+	"guard": 245,
+	"bunker": 980,
+	"skyguard": 480,
+	"lookout": 350,
+	"radar": 520,
+	"airfield": 1050,
+	"jet": 245,
+	"transport": 330,
 	"hq": 3600,
 	"mcv": 1600,
 	"wall": 330,
@@ -181,6 +260,11 @@ const HEALTH := {
 	"factory": 1100
 }
 const SPEED := {
+	"medic": 2.35,
+	"pathfinder": 3.1,
+	"guard": 1.7,
+	"jet": 8.8,
+	"transport": 6.0,
 	"mcv": 2.3,
 	"miner": 2.5,
 	"infantry": 2.1,
@@ -190,8 +274,30 @@ const SPEED := {
 	"drone": 5.1,
 	"carrier": 2.9
 }
-const DAMAGE := {"infantry": 14, "scout": 24, "armour": 49, "post": 37, "carrier": 23}
-const RANGE := {"infantry": 4.1, "scout": 5.4, "armour": 6.2, "post": 7.2, "carrier": 5.1}
+const DAMAGE := {
+	"pathfinder": 11,
+	"guard": 18,
+	"bunker": 31,
+	"skyguard": 65,
+	"jet": 78,
+	"infantry": 14,
+	"scout": 24,
+	"armour": 49,
+	"post": 37,
+	"carrier": 23
+}
+const RANGE := {
+	"pathfinder": 4.4,
+	"guard": 3.8,
+	"bunker": 5.6,
+	"skyguard": 9.0,
+	"jet": 5.8,
+	"infantry": 4.1,
+	"scout": 5.4,
+	"armour": 6.2,
+	"post": 7.2,
+	"carrier": 5.1
+}
 
 
 static func tab(kind: String) -> int:

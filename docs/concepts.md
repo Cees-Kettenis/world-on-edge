@@ -42,4 +42,4 @@ The Russian base uses precast concrete and a tall service tower. The dark tracks
 
 The Chinese base uses modular bays with long skylights. The empty ground gives infantry room to read, and the remote refinery shows how the country's ability changes the map. Try the weathered materials from Port Kestrel at the revised scale.
 
-For the [first in-engine review](presentation.md#first-art-review), compare the treatments on the same terrain with the same models and camera. Keep the camera fixed while comparing building sizes. Check placement with all four production tabs visible.
+For the [first in-engine review](presentation.md#first-art-review), compare the treatments on the same terrain with the same models and camera. Keep the camera fixed while comparing building sizes. Check placement with all five production tabs visible.

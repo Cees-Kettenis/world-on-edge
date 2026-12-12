@@ -4,7 +4,7 @@ The first game mode is a one-on-one skirmish. Pick a country, choose a map and t
 
 ## Opening decisions
 
-Deploy the mobile construction vehicle to establish headquarters. The HQ doubles as the construction yard. Place a power plant, then pick a barracks for early engineers or an ore refinery to start earning sooner. Each regular refinery arrives with a miner. The war factory needs both buildings. Add an operations centre to unlock drones and carriers.
+Deploy the mobile construction vehicle to establish headquarters. The HQ doubles as the construction yard. Place a power plant, then pick a barracks for early engineers or an ore refinery to start earning sooner. Each regular refinery arrives with a miner. The war factory needs both buildings. Build a radar station after barracks to extend vision. After the war factory, choose an airfield for aircraft or an operations centre for carriers and live radar.
 
 Use one currency and one power gauge. Start orders while watching the field. Pay for work as it progresses. End the match when a player loses their HQ or undeployed starting vehicle, or surrenders. See the [skirmish rules](skirmish.md#economy-and-build-order) for the opening budget.
 
@@ -14,28 +14,30 @@ Use fully 3D models under a fixed orthographic camera. Start with a 45 degree tu
 
 Keep the minimap, credits, power and production together in a narrow right sidebar. A disabled item should say what unlocks it. Click a production tab without losing your selected group. Use the cursor to show what the next click will do, including when an order is blocked.
 
-Use the [Red Alert 2 manual](https://manualzz.com/doc/24314810/westwood-studios-red-alert-2-user-manual) as the interaction reference for the mouse, command bar, production and keyboard shortcuts. Make Classic the default. Keep the original World on Edge visuals, country abilities and scenario rules. Offer remapping and a separate right-click orders preset.
+Use the [Red Alert 2 manual](https://manualzz.com/doc/24314810/westwood-studios-red-alert-2-user-manual) as the interaction reference for the mouse, command bar, production and keyboard shortcuts. Use left-click selection and right-click orders by default.
 
-| Input | Classic action |
+| Input | Action |
 | --- | --- |
-| Left click | Select a unit or give a contextual order to the current selection. Show the action before the click. |
+| Left click | Select a friendly unit or building. Click empty ground to deselect a mobile unit. With a barracks, factory or airfield selected, left-click ground to set its rally point. |
 | Left drag / Shift + click | Box select / add or remove individual units. |
-| Right click on field | Leave placement or an active mode first. Otherwise clear selection. Use S to stop an order already in progress. |
-| Right drag / screen edge | Scroll in the pointer direction / pan at the edge. Crossing the drag threshold consumes the click, preserving selection and placement. |
-| Minimap left click | Move selected units. With no units selected, move the camera. |
+| Right click on field | Cancel placement or an active mode first. Otherwise move, interact with a target or set a rally point. Use S to stop an order already in progress. |
+| Middle drag / arrows / screen edge | Pan without changing the selection. |
+| Minimap | Left-click or drag to move the camera. Right-click to send a unit or set a rally point. |
+| A | Activate the national ability under the minimap after placing barracks. |
 | Ctrl + 1 to 9 / number | Assign or replace a group / recall it. Double tap to centre. |
 | T / T twice / P | Select matching types on screen / across the map / select all units. |
-| Q / W / E / R | Structures / defences and support / infantry / vehicles including drones. |
-| D / G / X / S | Deploy or unload / guard / scatter / stop. Clicking the selected mobile yard again also deploys it on clear ground. |
-| Ctrl + Shift / Ctrl / Alt with left click | Attack move / force attack / force move. Check combinations before their individual modifiers. |
-| Ctrl + Alt + left click | Guard a destination, escort a friendly unit or guard a building. |
-| Hold Z and left-click points | Preview the route. Release Z to begin. A new direct order replaces it. |
+| Q / W / E / R / Y | Structures / sites and defences / infantry / vehicles / aircraft. |
+| D / G / X / S | Deploy, unload or recall a jet / guard / scatter / stop. |
+| Ctrl + Shift / Ctrl / Alt with right click | Attack move / force attack / force move. Check combinations before their individual modifiers. |
+| Ctrl + Alt + right click | Guard a destination, escort a friendly unit or guard a building. |
+| Z or Route, click points, Enter or GO | Plot a route on terrain or the minimap. Backspace removes a point and Esc cancels. Holding Z and releasing it also sends the route. |
+| Shift + right click ground or minimap | Append a waypoint. A direct move order replaces the route. |
 | K / L | Enter repair or sell mode, then left-click an eligible building. Right-click ends the mode. |
 | H / Space / F | Centre on home / jump to the latest alert / follow the selection. |
 | Ctrl + F1 to F4 / F1 to F4 | Save a map location / recall it. |
 | Escape | Open options and pause the AI match. |
 
-Keep middle drag, mouse-wheel zoom and double-tap centring as conveniences. Sidebar input never issues a world order. Test selecting a group, scrolling with right drag, switching tabs, queuing a unit and ordering the original group without reselecting it.
+Keep middle drag, mouse-wheel zoom and double-tap centring as conveniences. Production controls preserve the selection. Test selecting a group, scrolling with middle drag, switching tabs, queuing a unit and ordering the original group without reselecting it.
 
 ## Later campaign pitch, Double Sold
 

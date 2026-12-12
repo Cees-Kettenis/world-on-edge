@@ -49,7 +49,7 @@ void fragment(){
 		ROUGHNESS=.9;
 	}
 	float edge = min(min(point.x,point.y),min(99.-point.x,99.-point.y));
-	if(edge<-.5)base*=.37;
+	if(edge<-.5)base=mix(base*.29,vec3(.008,.017,.03),smoothstep(0.,29.,-edge));
 	if(abs(edge+.5)<.055)base+=vec3(.48,.19,.04);
 	ALBEDO=base;
 }

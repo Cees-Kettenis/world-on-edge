@@ -15,18 +15,19 @@ func verify(ok: bool, what: String):
 		push_error(what)
 
 
-func click(p: Vector2, button := MOUSE_BUTTON_LEFT):
+func click(p: Vector2, button := MOUSE_BUTTON_LEFT, shift := false):
 	for down in [true, false]:
 		var ev := InputEventMouseButton.new()
 		ev.button_index = button
+		ev.shift_pressed = shift
 		ev.pressed = down
 		ev.position = p
 		app.screen._input(ev)
 
 
-func key(code: Key):
+func key(code: Key, down := true):
 	var ev := InputEventKey.new()
-	ev.pressed = true
+	ev.pressed = down
 	ev.keycode = code
 	app.screen._input(ev)
 
@@ -36,14 +37,14 @@ func frame():
 	await RenderingServer.frame_post_draw
 
 
-func build(row: int, kind: String, p: Vector2):
+func build(row: int, kind: String, p: Vector2, tab := 0):
 	var s = app.screen
-	var tile := Vector2(1400, 485 + row * 64)
+	var tile := Vector2(1400, 474 + row * 49)
 	click(tile)
-	verify(s.base.current(0).get("kind", "") == kind, "Queue " + kind)
+	verify(s.base.current(tab).get("kind", "") == kind, "Queue " + kind)
 	for i in 1600:
 		s.sim.step()
-		if s.base.ready(0) == kind:
+		if s.base.ready(tab) == kind:
 			break
 	await frame()
 	click(tile)
@@ -51,6 +52,204 @@ func build(row: int, kind: String, p: Vector2):
 	click(s.world.project(p))
 	verify(s.mode == "" and s.base.has(kind), "Place " + kind)
 	await frame()
+
+
+func drag(a: Vector2, b: Vector2, button: MouseButton):
+	var event := InputEventMouseButton.new()
+	event.position = a
+	event.button_index = button
+	event.pressed = true
+	app.screen._input(event)
+	var move := InputEventMouseMotion.new()
+	move.position = b
+	app.screen._input(move)
+	event.position = b
+	event.pressed = false
+	app.screen._input(event)
+
+
+func test_rally(s):
+	var barracks = s.sim.find(0, "barracks")
+	click(s.world.project(barracks.pos))
+	await frame()
+	verify(s.first() == barracks, "Select barracks")
+	var flag := Vector2i(13, 56)
+	click(s.world.project(Vector2(flag)))
+	await frame()
+	verify(s.first() == barracks and barracks.rally == flag, "Left click sets rally without losing selection")
+	verify(s.hit_test(Vector2(471, 838)) == "clear_rally", "Rally clear control")
+	click(s.map_point(Vector2(22, 49)), MOUSE_BUTTON_RIGHT)
+	verify(barracks.rally == flag, "Blocked rally preserves original flag")
+	s.base.cash += 500
+	key(KEY_E)
+	await frame()
+	click(Vector2(1400, 524))
+	for i in 190:
+		s.sim.step()
+	var engineer = s.sim.find(0, "engineer")
+	verify(engineer and engineer.destination == flag, "Train engineer to flag")
+	if engineer:
+		for i in 125:
+			s.sim.step()
+		verify(engineer.cell() == flag, "Engineer arrived at rally point")
+	await frame()
+	click(Vector2(471, 838))
+	verify(barracks.rally.x < 0, "Clear rally point")
+	click(s.world.project(s.sim.find(0, "factory").pos))
+	verify(s.first().kind == "factory", "Friendly building click still changes selection")
+	click(s.world.project(Vector2(23, 53)), MOUSE_BUTTON_RIGHT)
+	verify(s.first().rally == Vector2i(23, 53), "Right-click factory rally")
+	await frame()
+	click(Vector2(471, 838))
+	click(s.world.project(s.sim.find(0, "hq").pos))
+	await frame()
+
+
+func test_unit_audio(s):
+	var mixer = app.audio
+	for kind in s.C.SPEED:
+		if kind != "mcv":
+			verify(mixer.clip("units/" + kind + "_ready").get_length() > .1, "Production voice " + kind)
+		for cue in ["select", "move", "guard", "stop", "attack"]:
+			var key: String = mixer.response(kind, cue)
+			verify(mixer.captions.has(key) and mixer.clip(key).get_length() > .1, "Unit voice " + key)
+		if kind in s.C.ITEMS[2]:
+			for foot in 2:
+				var sound = mixer.clip("motion/%s_%d" % [kind, foot])
+				verify(not sound.loop and sound.get_length() > .1, "Footstep " + kind)
+		else:
+			verify(mixer.clip("motion/" + kind).loop, "Looping engine " + kind)
+	for kind in s.C.DAMAGE:
+		for suffix in ["", "_2"]:
+			var shot = mixer.clip("fire/" + kind + suffix)
+			verify(not shot.loop and shot.get_length() > .1, "Firing sound " + kind + suffix)
+	var first_voice = mixer.shots[mixer.next_shot]
+	mixer.sound("fire/infantry")
+	var second_voice = mixer.shots[mixer.next_shot]
+	mixer.sound("fire/infantry")
+	verify(first_voice.playing and second_voice.playing, "Firing sounds can overlap")
+	verify(first_voice.stream != second_voice.stream, "Successive shots use separate takes")
+	verify(mixer.response("engineer", "move") != mixer.response("infantry", "move"), "Engineer has own voice")
+	var moving = s.sim.add("armour", 0, Vector2i(16, 48))
+	s.sim.order(moving, "move", Vector2i(20, 47))
+	s.sim.step()
+	await frame()
+	verify(s.movement.engines.has("armour") and s.movement.engines.armour.playing, "Vehicle engine starts")
+	moving.stop()
+	for i in 10:
+		s.sim.step()
+		s.movement.update(s.world, s.PLAY, s.selected, mixer, .05)
+	verify(not s.movement.engines.armour.playing, "Engine fades out on stop")
+	var sounds: Array[String] = []
+	var log_cue := func(key: String, _position: Vector2, _height: float, _level: float): sounds.append(key)
+	var fx = s.world.effects
+	fx.combat_sound.connect(log_cue)
+	fx.shot(moving, moving.pos + Vector2(5, 0), null)
+	verify(sounds == ["fire/armour"], "Firing cue starts with flash")
+	fx.update(s.sim.tick + 1.)
+	verify(sounds.size() == 1, "No early impact")
+	fx.update(s.sim.tick + 3.)
+	fx.update(s.sim.tick + 3.5)
+	verify(sounds == ["fire/armour", "heavy"], "One impact on tracer arrival")
+	fx.combat_sound.disconnect(log_cue)
+	s.sim.remove(moving)
+
+
+func test_routes(s):
+	var scout = s.sim.find(0, "scout")
+	click(s.world.project(scout.pos, .4))
+	await frame()
+	verify(s.first() == scout, "Select moving unit")
+	var start: Vector2 = s.world.project(scout.pos, .4)
+	drag(start - Vector2(50, 35), start + Vector2(50, 35), MOUSE_BUTTON_LEFT)
+	verify(scout.id in s.selected, "Box select")
+	click(start)
+	click(s.world.project(Vector2(24, 46)), MOUSE_BUTTON_RIGHT)
+	verify(s.first() == scout and scout.destination == Vector2i(24, 46), "Right click issues move")
+	click(Vector2(440, 326))
+	verify(not s.first() and scout.destination == Vector2i(24, 46), "Left click clears without moving")
+	click(start)
+	var before: Vector2 = s.world.ground(Vector2(440, 380))
+	drag(Vector2(440, 380), Vector2(495, 407), MOUSE_BUTTON_MIDDLE)
+	verify(before.distance_to(s.world.ground(Vector2(495, 407))) < .01, "Pan tracks pointer one to one")
+	key(KEY_H)
+	drag(s.map_point(Vector2(40, 40)), s.map_point(Vector2(55, 63)), MOUSE_BUTTON_LEFT)
+	verify(s.world.focus.distance_to(Vector2(55, 63)) < 1 and s.first() == scout, "Map drag keeps selection")
+	click(s.map_point(Vector2(23, 50)), MOUSE_BUTTON_RIGHT)
+	verify(scout.destination == Vector2i(23, 50), "Map right click issues move")
+	key(KEY_H)
+	await frame()
+	click(Vector2(463, 851))
+	await frame()
+	verify(s.routing, "Visible Route button")
+	click(s.world.project(Vector2(23, 47)))
+	click(s.map_point(Vector2(20, 45)))
+	verify(s.points == [Vector2i(23, 47), Vector2i(20, 45)], "Plot field and map points")
+	key(KEY_BACKSPACE)
+	verify(s.points.size() == 1, "Undo last waypoint")
+	click(s.world.project(Vector2(18, 46)))
+	key(KEY_ENTER)
+	verify(scout.destination == Vector2i(23, 47) and scout.waypoints.size() == 1, "Commit route")
+	click(s.world.project(Vector2(15, 47)), MOUSE_BUTTON_RIGHT, true)
+	verify(scout.waypoints.size() == 2, "Append with Shift click")
+	for i in 100:
+		s.sim.step()
+	verify(scout.cell() == Vector2i(15, 47), "Follow all route legs")
+	key(KEY_Z)
+	click(s.world.project(Vector2(18, 49)))
+	click(s.world.project(Vector2(19, 53)))
+	key(KEY_Z, false)
+	verify(not s.routing and scout.waypoints.size() == 1, "Hold Z and release")
+	key(KEY_Z)
+	key(KEY_Z, false)
+	click(s.world.project(Vector2(14, 44)))
+	click(Vector2(450, 350), MOUSE_BUTTON_RIGHT)
+	verify(not s.routing and s.points.is_empty() and s.first() == scout, "Cancel route without deselecting")
+	click(s.map_point(Vector2(45, 70)), MOUSE_BUTTON_LEFT)
+	verify(s.world.focus.distance_to(Vector2(45, 70)) < 1., "Navigate before radar")
+	key(KEY_H)
+	click(Vector2(386, 371))
+	await frame()
+
+
+func test_flight(s):
+	# Isolate production and interaction checks from the economic pacing test above.
+	s.base.cash = 7000
+	s.sim.bots.clear()
+	key(KEY_W)
+	await frame()
+	await build(2, "radar", Vector2(12.5, 54.5), 1)
+	await build(3, "airfield", Vector2(17.5, 55), 1)
+	verify(s.base.radar_online(), "Radar online in Sites tab")
+	key(KEY_Y)
+	await frame()
+	click(Vector2(1380, 524))
+	for i in 404:
+		s.sim.step()
+	await frame()
+	var jet = s.sim.find(0, "jet")
+	verify(jet != null, "Build jet in Air tab")
+	if not jet:
+		return
+	click(s.world.project(jet.pos, .1))
+	verify(s.first() == jet, "Select parked jet")
+	var enemy = s.sim.add("power", 1, Vector2i(23, 45))
+	enemy.hp = 50
+	s.sim.update_vision()
+	click(s.world.project(enemy.pos), MOUSE_BUTTON_RIGHT)
+	verify(jet.action == "attack", "Dispatch jet")
+	for i in 70:
+		s.sim.step()
+		if not s.sim.entities.has(enemy.id):
+			break
+	await frame()
+	verify(not s.sim.entities.has(enemy.id) and s.world.effects.shots.size() > 0, "Air impact and effects")
+	key(KEY_D)
+	verify(jet.action == "return", "Recall jet")
+	for i in 190:
+		s.sim.step()
+	await frame()
+	verify(jet.action == "idle" and jet.rounds == 3, "Ready after servicing")
 
 
 func run():
@@ -79,29 +278,47 @@ func run():
 	var s = app.screen
 	verify(app.audio.music.playing and app.audio.track == "pressure", "Game music")
 	verify(s.first().kind == "mcv", "MCV selected")
+	key(KEY_A)
+	verify(not s.base.uses and "barracks" in s.banner, "Show ability lock")
 	key(KEY_D)
 	await frame()
 	verify(s.first().kind == "hq", "Deploy")
+	var hq = s.first()
+	verify(s.world.effects.assemblies.has(hq.id), "HQ starts assembling on deployment")
+	for i in 15:
+		s.sim.step()
+	await frame()
+	var progress: float = s.world.views[hq.id].get_instance_shader_parameter("assembly")
+	verify(progress > 0. and progress < 1., "Construction advances with match ticks")
 	await build(0, "power", Vector2(11.5, 45.5))
+	verify(not s.world.effects.assemblies.has(hq.id), "HQ assembly completes")
 	await build(1, "barracks", Vector2(10.5, 50.5))
+	verify(s.world.effects.assemblies.has(s.sim.find(0, "barracks").id), "Barracks construction")
 	await build(2, "refinery", Vector2(17, 43.5))
 	await build(3, "factory", Vector2(21, 49))
 	verify(s.base.earned >= 200, "Automatic mining")
 	await build(0, "power", Vector2(21.5, 54.5))
+	verify(s.ability_status() == "", "Show ready ability")
+	key(KEY_A)
 	click(Vector2(1385, 367))
+	verify(s.base.uses == 1 and "Recharging" in s.ability_status(), "Ability hotkey and cooldown")
 	for i in 10:
 		s.sim.step()
 	verify(s.base.counts.get("infantry", 0) == 3, "Deploy reserve company")
 	key(KEY_R)
 	await frame()
-	click(Vector2(1396, 551))
+	click(Vector2(1396, 524))
 	for i in 320:
 		s.sim.step()
 	await frame()
 	verify(s.base.has("scout"), "Completed scout")
-	click(Vector2(620, 445), MOUSE_BUTTON_RIGHT)
+	click(Vector2(386, 371))
 	verify(s.selected.is_empty(), "Deselect")
-	for i in 4:
+	await test_routes(s)
+	await test_flight(s)
+	await test_rally(s)
+	await test_unit_audio(s)
+	for i in 6:
 		click(Vector2(685, 424), MOUSE_BUTTON_WHEEL_UP)
 	for i in 25:
 		s.world.update_camera(.05)

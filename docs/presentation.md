@@ -34,14 +34,14 @@ At 1920 × 1080, start with a 320-pixel sidebar on the right. Test at 1280 × 72
 
 | Area | Contents | Interaction |
 | --- | --- | --- |
-| Sidebar top | Credits, power used and capacity, minimap and view outline | Show live radar with powered operations centre. Click to order selected units or jump the camera with no units selected. Hover power to preview the next building. |
+| Sidebar top | Credits, power used and capacity, minimap and view outline | Show enemy contacts with a powered radar station or operations centre. Left-drag to navigate and right-click to order units. Hover power to preview the next building. |
 | Below map | Country ability and charge indicator | Show effect, remaining time and any missing condition. |
-| Production | Q Structures, W Defences, E Infantry, R Vehicles | Show cost, queue count, progress sweep, hold and ready states. A locked option names its missing building. |
+| Production | Q Base, W Sites, E Units, R Mech, Y Air | Show cost, queue count, progress sweep, hold and ready states. A locked option names its missing building. |
 | Lower left | Selected unit portraits, health and orders | Collapse with no selection. Show cargo on miners and capacity on carriers. |
 | Above the field | One urgent alert and a short event history | Space jumps to the latest location. Stack repeat notices into one count. |
 | World | Placement outline, ore remaining, engineer flag and progress | A shape and short message explain blocked orders without relying on colour. |
 
-Keep the pointer over the battlefield when switching production tabs by keyboard. Preserve selection. Suppress edge scrolling over the sidebar. Give immediate feedback on accepted input even while the unit is waiting for a route. Pause single-player with Escape. Offer resume, settings, restart with confirmation, and surrender. Rebinding a control warns about conflicts and offers a reset.
+Keep the pointer over the battlefield when switching production tabs by keyboard. Preserve selection. Start edge scrolling at the outer window edge. Give immediate feedback on accepted input even while the unit is waiting for a route. Pause single-player with Escape. Offer resume, settings, restart with confirmation, and surrender. Rebinding a control warns about conflicts and offers a reset.
 
 ### After the match
 
@@ -82,7 +82,7 @@ Show the scene at play size with labels off. Can a new player identify the miner
 
 ## Sound direction
 
-The playable mix uses two original industrial metal tracks. *Cold Iron* runs through the title, setup and settings at 112 BPM. *Pressure* takes over in a match at 128 BPM. Distorted guitars, bass and heavy drums sit below Cori on command radio and Bryce on field acknowledgements. Music drops by 9 dB during speech. Both voices work offline, with captions during play. See the [audio credits](../CREDITS.md).
+The playable mix uses two original industrial metal tracks. *Cold Iron* runs through the title, setup and settings at 112 BPM. *Pressure* takes over in a match at 128 BPM. Distorted guitars, bass and heavy drums sit below Heart on command radio and a separate voice for each unit type. Music drops by 9 dB during speech. All voices work offline, with captions during play. See the [audio credits](../CREDITS.md).
 
 The following table describes possible additions to this first mix.
 
