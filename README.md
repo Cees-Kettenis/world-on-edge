@@ -117,16 +117,17 @@ The [fairness checks](docs/fairness.md) cover scheduling, simultaneous damage an
 
 ## Desktop releases
 
-GitHub Actions runs [Desktop release](.github/workflows/release.yml) on demand and on pushes of tags matching `v*-alpha`. Regular branch pushes do not build packages.
+GitHub Actions runs [Desktop release](.github/workflows/release.yml) on demand and on pushes of tags matching `v*-beta`. Regular branch pushes do not build packages.
 
 - Run the workflow manually for a test build in the `world-on-edge-desktop` workflow artifact.
-- To publish a release, set the numeric `config/version` in `project.godot` and push the matching tag. For example, `0.1.0` requires `v0.1.0-alpha`. A version mismatch stops the build.
+- To publish a release, set the numeric `config/version` in `project.godot` and push the matching tag. Beta 1 uses `1.0` and `v1.0-beta`. A version mismatch stops the build.
+- To use custom release notes, save a GitHub draft with the matching tag before pushing it. The workflow attaches the verified packages and publishes the draft as the latest regular release.
 
 The runner checks the Godot editor and export template hashes, imports the project, runs the headless tests in [tools/test.sh](tools/test.sh), and exports Linux x86-64, Windows x86-64 and universal macOS packages. It smoke-tests the Linux executable and includes SHA-256 checksums. The macOS build is ad-hoc signed and unnotarized.
 
 ## Current scope
 
-This is a playable alpha. LAN supports two players on a trusted local network with no reconnect. Five spoken briefings include matching captions. Mid-match saves and a cinematic intro remain future work. Some units share audio and facing frames. Balance is provisional, and match length can fall outside the 15–25 minute target. The 120 FPS target at native 1080p still needs release testing on the intended RTX 2060 machine.
+Beta 1 supports two players on a trusted local network with no reconnect. Five spoken briefings include matching captions. Mid-match saves and a cinematic intro remain future work. Some units share audio and facing frames. Balance is provisional, and match length can fall outside the 15–25 minute target. The 120 FPS target at native 1080p still needs release testing on the intended RTX 2060 machine.
 
 - [Simulator and tournament guide](docs/simulator.md)
 - [Balance profiles](docs/profiles.md)
