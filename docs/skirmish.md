@@ -183,9 +183,13 @@ Choose 5,000, 7,000, 10,000 or 15,000 starting credits. **Patrol** adds two infa
 
 The AI pays the same costs, uses the same line of sight and issues the same orders as the player. It knows map landmarks and starting locations. It can occupy shelters, send engineers to sites and build its faction landmark. It rebuilds lost prerequisites, replaces a lost miner and uses its country's ability when it would help.
 
-- **Relaxed** gives the player time to expand. Reconsider plans every eight seconds and pursue one objective at a time.
-- **Standard** checks every four seconds and splits attention between ore and public sites.
-- **Hard** checks every two seconds, changes routes after losses and keeps a reserve to recover. Test Standard first.
+| Level | Planning interval | Earliest first wave | Opening limit | Next wave after |
+| --- | --- | --- | --- | --- |
+| Relaxed | 8 seconds | 8:00 | 4 units | 150 seconds |
+| Standard | 4 seconds | 5:30 | 8 units | 115 seconds |
+| Hard | 2 seconds | 3:55 | 14 units | 90 seconds |
+
+Local defence still works from the start. The AI keeps early site orders on its own half and holds scouts and jets for scheduled waves. Later groups can grow by four units per wave. Infantry and vehicle recruitment use separate limits so free reinforcements cannot halt vehicle production. The live setup screen shows the earliest first wave. Use the [simulator](simulator.md) to compare the actual first hit, production and income.
 
 In the default mode, destroy the opposing HQ or its undeployed starting vehicle to win. Both players losing their last command asset on the same tick is a draw. Keep a match going after a player loses a site or their last miner. Aim for 15 to 25 minutes. Record the first vehicle time, income by source, site ownership, ability activations and winner. Swap starts before changing prices. A playtest succeeds when players can describe a different opening worth trying on the same map.
 

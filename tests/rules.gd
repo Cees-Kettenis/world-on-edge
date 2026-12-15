@@ -404,7 +404,7 @@ func check_veterancy():
 				"scout", "guard":
 					check(unit.rank == 2, "Elite at three kills and capped thereafter")
 			unit.stop()
-			var probe := sim.add("armour", 1 - side, cell)
+			var probe := sim.add("infantry", 1 - side, cell)
 			unit.cooldown = 0
 			sim.fire(unit, [probe])
 			var expected: float = [14., 16.8, 19.6][unit.rank]

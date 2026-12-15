@@ -1,15 +1,27 @@
 extends RefCounted
 ## All player and AI orders enter here. No scene or rendering state is needed.
 const C = preload("res://game/catalog.gd")
+const TargetGrid = preload("res://game/simulation/target_grid.gd")
 const Field = preload("res://game/simulation/field.gd")
 const E = preload("res://game/simulation/entity.gd")
 const Base = preload("res://game/simulation/base.gd")
 const Settlements = preload("res://game/simulation/settlements.gd")
+const Nations = preload("res://game/simulation/nations.gd")
 const Flight = preload("res://game/simulation/flight.gd")
 const Bot = preload("res://game/simulation/bot.gd")
 const HZ := 20
 signal message(sound: String, caption: String, point: Vector2)
+signal engagement(source: E, to: Vector2, victim: E)
 signal hit(source: E, to: Vector2, victim: E)
+signal side_notice(side: int, sound: String, caption: String, point: Vector2)
+signal side_hit(source: E, to: Vector2, victim: E)
+const Roster = preload("res://game/simulation/roster.gd")
+var seats := []
+var eliminated := {}
+var winning_team := -1
+var pings := {}
+var history := []
+var day_cycle := false
 var enemy_start: Vector2i
 var rules := preload("res://game/simulation/skirmish_rules.gd").new()
 var field: Field
@@ -19,38 +31,181 @@ var bots := []
 var tick := 0
 var winner := -1
 var serial := 0
+const Sight = preload("res://game/simulation/sight.gd")
+var sight := {}
 var vision := [PackedByteArray(), PackedByteArray()]
 var known := [PackedByteArray(), PackedByteArray()]
 var last_alert := -500
+var rival_alert := -500
+var spawn_order := [0, 1]
+var _right_first := false
+var _production_start := 0
+var _collecting := false
+var _shots: Array[Shot] = []
+var _moving: Array[E] = []
+var _targets: TargetGrid
 var traffic := {}
 var power_alert := [false, false]
 
 
+class Shot:
+	var source: E
+	var victim: E
+	var damage: float
+
+	func _init(unit: E, target: E) -> void:
+		source = unit
+		victim = target
+		# Evacuation or landing mid-volley must not change committed damage.
+		damage = Nations.damage(unit, target)
+
+
 func _init(map: int, player: int, opponent: int, level: int, swap := false, options := {}) -> void:
-	field = Field.new(map)
-	var a := field.mirror(field.spawn) if swap else field.spawn
-	players = [Base.new(0, player, a), Base.new(1, opponent, field.mirror(a))]
+	var setup := {
+		"map": map,
+		"player": player,
+		"enemy": opponent,
+		"level": level,
+		"swap": swap,
+		"personality": options.get("personality", 0),
+		"seats": options.get("seats", [])
+	}
+	seats = Roster.rows_for(setup)
+	day_cycle = options.get("day_cycle", false)
+	field = Field.new(map, seats.size())
+	_targets = TargetGrid.new(field.size, seats)
+	spawn_order.clear()
+	vision.clear()
+	known.clear()
+	power_alert.clear()
+	var team_first := {}
+	for side in seats.size():
+		var seat: Dictionary = seats[side]
+		players.append(Base.new(side, seat.nation, field.starts[seat.spawn]))
+		spawn_order.append(side)
+		power_alert.append(false)
+		if team_first.has(seat.team):
+			vision.append(vision[team_first[seat.team]])
+			known.append(known[team_first[seat.team]])
+		else:
+			team_first[seat.team] = side
+			var pixels := PackedByteArray()
+			pixels.resize(field.terrain.size())
+			vision.append(pixels)
+			known.append(pixels.duplicate())
+			sight[seat.team] = Sight.new(field.size, pixels)
+	spawn_order.sort_custom(func(x, y): return seats[x].spawn < seats[y].spawn)
 	enemy_start = players[1].home
 	for p in field.landmarks:
 		add(field.landmarks[p], -1, p)
-	for side in 2:
-		vision[side].resize(field.terrain.size())
-		known[side].resize(field.terrain.size())
+	for side in spawn_order:
 		add("mcv", side, players[side].home)
 	rules.setup(self, options)
 	if level >= 0:
-		bots.append(Bot.new(1, level))
+		add_bots(1)
 	update_vision()
+
+
+func add_bots(first: int) -> void:
+	for i in range(first, seats.size()):
+		var ai := Bot.new(i, seats[i].level)
+		ai.personality = seats[i].style
+		bots.append(ai)
+
+
+func allied(a: int, b: int) -> bool:
+	return a >= 0 and b >= 0 and seats[a].team == seats[b].team
+
+
+func hostile(a: int, b: int) -> bool:
+	return a >= 0 and b >= 0 and seats[a].team != seats[b].team
+
+
+func tint(side: int) -> Color:
+	return Roster.COLORS[seats[side].color] if side >= 0 else Color("cad3db")
+
+
+func rival(side: int, waves: int) -> int:
+	var best := INF
+	var chosen := side
+	for i in spawn_order:
+		if not hostile(side, i) or i in eliminated:
+			continue
+		# Prefer nearby fronts. Spread opening waves around the map instead of targeting seat 0.
+		var weight := players[side].home.distance_to(players[i].home)
+		if seats.size() > 2:
+			weight *= 1. + .15 * posmod(seats[i].spawn - seats[side].spawn - 1 - waves / 2, seats.size())
+		if weight < best:
+			best = weight
+			chosen = i
+	return chosen
+
+
+func ping(side: int, point: Vector2i) -> bool:
+	if not field.bounds.has_point(point):
+		return false
+	var team: int = seats[side].team
+	pings[team] = {"point": point, "side": side, "until": tick + HZ * 12}
+	for i in seats.size():
+		if allied(i, side):
+			notice(i, "", "Rally signal   [Space]", Vector2(point))
+	return true
+
+
+func resolve_teams(forfeit := -1) -> void:
+	var alive := {}
+	for u: E in entities.values():
+		if u.side < 0 or u.side == forfeit or u.side in eliminated:
+			continue
+		if (rules.victory == 0 and u.kind in ["hq", "mcv"]) or (rules.victory != 0 and rules.is_objective(u)):
+			alive[u.side] = true
+	var teams := {}
+	for i in players.size():
+		if i in alive:
+			teams[seats[i].team] = true
+		elif not eliminated.has(i):
+			eliminated[i] = tick
+			# Release public sites and remove production, aircraft and passengers together.
+			for u: E in entities.values():
+				if u.side != i:
+					continue
+				if u.site or u.garrison:
+					u.side = -1
+					u.passengers.clear()
+				else:
+					if not u.deposit and not u.mobile:
+						field.block(u.bounds, false)
+					entities.erase(u.id)
+			players[i].refresh(entities.values())
+			notice(0, "", C.NATIONS[players[i].nation][0] + " eliminated")
+	if teams.size() <= 1:
+		winning_team = teams.keys()[0] if teams else -1
+		winner = result_for(0)
+
+
+func result_for(side: int) -> int:
+	return 2 if winning_team < 0 else (0 if seats[side].team == winning_team else 1)
+
+
+func sample_history() -> void:
+	var row := []
+	for b in players:
+		row.append([b.earned + b.oil_income, b.kills, b.produced[0] + b.produced[1] + b.produced[2]])
+	history.append([tick, row])
 
 
 func notice(side: int, sound: String, caption: String, point := Vector2(-1, -1)) -> void:
 	if side == 0:
 		message.emit(sound, caption, point)
+	elif side == 1:
+		side_notice.emit(side, sound, caption, point)
 
 
 func add(kind: String, side: int, cell: Vector2i) -> E:
 	serial += 1
 	var u := E.new(serial, kind, side, cell)
+	if side >= 0:
+		Nations.setup(u, players[side].nation)
 	entities[u.id] = u
 	if not u.mobile and not u.deposit:
 		field.block(u.bounds, true)
@@ -87,26 +242,42 @@ func visible(side: int, p: Vector2i) -> bool:
 	return field.bounds.has_point(p) and vision[side][p.x + p.y * field.size] > 0
 
 
+func has_live_ally(side: int) -> bool:
+	for i in players.size():
+		if side != i and allied(i, side) and not eliminated.has(i):
+			return true
+	return false
+
+
 func update_vision() -> void:
-	for s in 2:
-		vision[s].fill(1 if players[s].skywatch_online() else 0)
-		if players[s].skywatch_online():
-			known[s].fill(1)
+	var reveal := {}
+	for s in players.size():
+		if players[s].skywatch_online() or (s in eliminated and not has_live_ally(s)):
+			reveal[seats[s].team] = true
+	for team in sight:
+		sight[team].clear(reveal.has(team))
 	var all := entities.values()
 	for u: E in all:
 		if u.side < 0 or u.aboard or players[u.side].skywatch_online():
 			continue
 		var c := u.cell()
 		var r := 28 if u.kind == "radar" and players[u.side].radar_online() else int(u.sight)
-		var v: PackedByteArray = vision[u.side]
-		var k: PackedByteArray = known[u.side]
-		for y in range(maxi(c.y - r, 0), mini(c.y + r + 1, field.size)):
-			var dx := int(sqrt(r * r - (y - c.y) * (y - c.y)))
-			for x in range(maxi(c.x - dx, 0), mini(c.x + dx + 1, field.size)):
-				v[y * field.size + x] = 1
-				k[y * field.size + x] = 1
+		if u.mobile and players[u.side].online("relay"):
+			r += 4
+		sight[seats[u.side].team].mark(c, r)
+	var first := {}
+	for s in players.size():
+		var team: int = seats[s].team
+		if team in first:
+			vision[s] = vision[first[team]]
+			known[s] = known[first[team]]
+		else:
+			var view: Sight = sight[team]
+			vision[s] = view.live.get_data()
+			known[s] = view.explored.get_data()
+			first[team] = s
 	for u: E in all:
-		for s in 2:
+		for s in players.size():
 			if visible(s, u.cell()):
 				u.seen[s] = true
 
@@ -253,6 +424,21 @@ func spawn(source: E, kind: String) -> E:
 		if landing.x >= 0:
 			return add(kind, source.side, landing)
 	var door := Vector2i(source.cell().x, source.bounds.end.y)
+	# A new refinery dispatches its miner on the side facing local ore.
+	var ore: E
+	if source.kind == "refinery" and kind == "miner":
+		for deposit: E in entities.values():
+			if (
+				deposit.deposit
+				and deposit.cargo
+				and (not ore or source.distance(deposit.pos) < source.distance(ore.pos))
+			):
+				ore = deposit
+		if ore:
+			var apron := source.bounds.grow(1)
+			var exit := ore.cell().clamp(apron.position, apron.end - Vector2i.ONE)
+			if field.is_clear(exit) and not busy.has(exit):
+				door = exit
 	var cell := Vector2i(-1, -1)
 	for radius in range(5):
 		var candidate := field.near(door, busy, radius)
@@ -268,6 +454,9 @@ func spawn(source: E, kind: String) -> E:
 	if cell.x < 0:
 		return null
 	var unit := add(kind, source.side, cell)
+	if ore:
+		unit.heading = (ore.pos - unit.pos).angle()
+		unit.previous_heading = unit.heading
 	if source.rally.x >= 0 and source.kind != "airport":
 		var dest := source.rally
 		if kind not in C.FLYERS:
@@ -295,6 +484,13 @@ func produce(side: int, kind: String) -> bool:
 	var u := spawn(producer, kind)
 	if not u:
 		return false
+	producer.exit_tick = tick
+	var b := players[side]
+	b.produced[C.tab(kind) - 2] += 1
+	if kind in C.OCCUPANTS and b.online("academy"):
+		u.rank = 1
+	if b.first_vehicle < 0 and kind in C.VEHICLES and kind != "miner":
+		b.first_vehicle = tick
 	if kind == "miner" and u.action == "idle":
 		work(u)
 	notice(side, "units/" + kind + "_ready", C.NAMES[kind] + " ready", u.pos)
@@ -417,41 +613,107 @@ func travel(u: E, p: Vector2i) -> void:
 		u.cursor = 1
 
 
-func send_group(ids: Array, p: Vector2i, action: String, target: E = null, append := false) -> void:
-	var used := {}
+func send_group(
+	ids: Array,
+	p: Vector2i,
+	action: String,
+	target: E = null,
+	append := false,
+	side := 0,
+	facing := Vector2i.ZERO
+) -> void:
+	var units: Array[E] = []
+	var pace := INF
 	for id in ids:
 		var u: E = entities.get(id)
-		if not u or u.side != 0 or not u.mobile or u.aboard:
+		if not u or u.side != side or not u.mobile or u.aboard:
 			continue
-		var dest := field.near(p, used) if not target and u.kind not in C.FLYERS else p
+		units.append(u)
+		if u.kind not in C.FLYERS:
+			pace = minf(pace, u.speed)
+	var used := {}
+	var formation := {}
+	if facing and not target and action != "suppress":
+		formation = preload("res://game/simulation/formation.gd").slots(field, units, p, facing)
+	for u in units:
+		var dest := p
+		if facing and not target and action != "suppress":
+			dest = formation.get(u.id, Vector2i(-1, -1))
+		elif not target and u.kind not in C.FLYERS and action != "suppress":
+			dest = field.near(p, used)
 		if dest.x < 0:
 			continue
 		used[dest] = true
-		var interaction := Settlements.action(u, target)
-		if append and u.action in ["move", "advance", "force"] and u.destination.x >= 0:
-			u.waypoints.append(dest)
-		elif action == "suppress" and C.DAMAGE.has(u.kind):
-			order(u, "suppress", p)
-		elif action == "force":
-			order(u, "force", dest)
-		elif action == "escort" and target and target.side == 0 and u != target:
-			order(u, "escort", p, target.id)
-		elif target and target.deposit and u.kind == "miner":
-			u.field_id = target.id
-			work(u)
-		elif interaction:
-			order(u, interaction, p, target.id)
-		elif target and target.id == u.home_id and u.kind in C.PLANES:
-			if u.action != "service" and not target.bounds.has_point(u.cell()):
-				Flight.recall(self, u)
-		elif target and target.side == 0 and target.kind == "refinery" and u.kind == "miner":
-			work(u, target)
-		elif target and target.side == 0 and target.kind in ["carrier", "transport"] and u.kind in C.ITEMS[2]:
-			order(u, "board", p, target.id)
-		elif target and target.side == 1 and not target.site and C.DAMAGE.has(u.kind) and action != "force":
-			order(u, "attack", p, target.id)
-		else:
-			order(u, action, dest)
+		var speed := pace if not target and u.kind not in C.FLYERS and units.size() > 1 else 0.0
+		if append and u.action in ["move", "advance", "force", "attack"] and u.destination.x >= 0:
+			if u.waypoints.size() < E.MAX_QUEUED_ORDERS:
+				u.waypoints.append(dest)
+				u.queued_orders.append(
+					{"action": action, "target": target.id if target else 0, "facing": facing, "pace": speed}
+				)
+			continue
+		issue_unit(u, action, dest, target, facing, speed)
+
+
+func issue_unit(u: E, action: String, dest: Vector2i, target: E, facing: Vector2i, pace: float) -> void:
+	var interaction := Settlements.action(u, target, self)
+	if action == "suppress" and C.DAMAGE.has(u.kind):
+		order(u, "suppress", dest)
+	elif action == "force":
+		order(u, "force", dest)
+	elif action == "escort" and target and allied(u.side, target.side) and u != target:
+		order(u, "escort", dest, target.id)
+	elif target and target.deposit and u.kind == "miner":
+		u.field_id = target.id
+		work(u)
+	elif interaction:
+		order(u, interaction, dest, target.id)
+	elif target and target.id == u.home_id and u.kind in C.PLANES:
+		if u.action != "service" and not target.bounds.has_point(u.cell()):
+			Flight.recall(self, u)
+	elif target and target.side == u.side and target.kind == "refinery" and u.kind == "miner":
+		work(u, target)
+	elif (
+		target and target.side == u.side and target.kind in ["carrier", "transport"] and C.is_infantry(u.kind)
+	):
+		order(u, "board", dest, target.id)
+	elif target and hostile(u.side, target.side) and not target.site and C.DAMAGE.has(u.kind):
+		order(u, "attack", dest, target.id)
+	else:
+		order(u, action, dest)
+	if u.action in ["move", "advance", "force"]:
+		u.final_facing = facing
+		u.pace = pace
+
+
+func next_order(u: E) -> void:
+	while u.waypoints:
+		var p: Vector2i = u.waypoints.pop_front()
+		var queued: Dictionary = u.queued_orders.pop_front()
+		var target: E = entities.get(queued.target)
+		if queued.target:
+			if not target or target.hp <= 0 or target.aboard:
+				continue
+			if target.mobile and target.side != u.side and not visible(u.side, target.cell()):
+				target = null
+			else:
+				p = target.cell()
+		# order() cancels the old route. Detach the tail during dispatch.
+		var rest := u.waypoints
+		var commands := u.queued_orders
+		u.waypoints = []
+		u.queued_orders = []
+		issue_unit(u, queued.action, p, target, queued.facing, queued.pace)
+		if u.action == "idle":
+			u.waypoints = rest
+			u.queued_orders = commands
+			continue
+		if u.action in ["return", "service"]:
+			return
+		u.waypoints = rest
+		u.queued_orders = commands
+		return
+	u.stop()
 
 
 func unload(u: E) -> void:
@@ -538,11 +800,14 @@ func interact(u: E, t: E) -> void:
 				work(u)
 				return
 			var b := players[u.side]
+			u.unloaded = tick
 			var value := u.cargo
 			if b.bonus and value >= C.ORE_LOAD.ore:
 				b.bonus -= 1
 				value += 200
-			if b.has("exchange") and b.supply >= b.demand:
+			if b.online("smelter"):
+				value += value / 10
+			if b.online("exchange"):
 				value += value / 4
 			b.cash += value
 			b.earned += value
@@ -565,19 +830,21 @@ func interact(u: E, t: E) -> void:
 
 
 func start_shot(u: E, aim: Vector2) -> void:
+	u.fired = tick
+	u.aim_goal = (aim - u.pos).angle()
 	if u.kind == "jet":
 		u.rounds -= 1
 		u.cooldown = 6
 	else:
-		u.cooldown = 34 if u.kind == "armour" else 26
-		if u.mobile and u.action != "move":
+		u.cooldown = 34 if C.archetype(u.kind) == "armour" else 26
+		if u.mobile and u.action != "move" and C.archetype(u.kind) != "armour":
 			u.heading = (aim - u.pos).angle()
 
 
 func heal(u: E, all: Array) -> void:
 	var patient: E
 	for unit: E in all:
-		if unit.side != u.side or unit.aboard or unit == u or unit.kind not in C.ITEMS[2]:
+		if not allied(u.side, unit.side) or unit.aboard or unit == u or unit.kind not in C.ITEMS[2]:
 			continue
 		if unit.hp <= 0 or unit.hp >= unit.max_hp or unit.pos.distance_squared_to(u.pos) > 16:
 			continue
@@ -602,26 +869,39 @@ func fire(u: E, all: Array) -> bool:
 		if u.cooldown > 0:
 			return true
 		for t: E in all:
-			if t.side == 1 - u.side and t.hp > 0 and not t.site and not t.aboard and t.distance(aim) < .8:
+			if hostile(u.side, t.side) and t.hp > 0 and not t.site and not t.aboard and t.distance(aim) < .8:
 				victim = t
 				break
 		if not victim:
 			start_shot(u, aim)
 			if visible(0, u.cell()):
 				hit.emit(u, aim, null)
+			if visible(1, u.cell()):
+				side_hit.emit(u, aim, null)
 			return true
 	elif (
 		u.action == "attack"
 		and explicit
 		and explicit.hp > 0
-		and explicit.side == 1 - u.side
+		and hostile(u.side, explicit.side)
 		and visible(u.side, explicit.cell())
 		and explicit.distance(u.pos) <= best
 	):
 		victim = explicit
+	elif u.kind == "jet" and u.action == "attack" and explicit:
+		# A direct flight order reserves the limited sortie for its target.
+		return false
 	elif u.cooldown == 0 or u.action in ["advance", "attack"]:
+		if _collecting:
+			all = _targets.enemies(u)
 		for t: E in all:
-			if t.side != 1 - u.side or t.site or t.hp <= 0 or t.aboard or (t.kind == "wall" and victim):
+			if (
+				not hostile(u.side, t.side)
+				or t.site
+				or t.hp <= 0
+				or t.aboard
+				or (t.kind == "wall" and victim)
+			):
 				continue
 			if (u.kind == "skyguard" and t.altitude <= 0) or (u.kind == "bunker" and t.altitude > 0):
 				continue
@@ -636,37 +916,67 @@ func fire(u: E, all: Array) -> bool:
 		return false
 	if u.cooldown == 0:
 		start_shot(u, victim.pos)
-		victim.hp -= u.damage()
-		victim.last_hit = tick
-		if victim.garrison and victim.hp <= victim.max_hp * C.EVACUATE_AT:
-			notice(victim.side, "lost", "Garrison evacuated", victim.pos)
-			unload(victim)
-		if victim.action in ["capture", "takeover"]:
-			victim.timer = 0
-		if victim.side == 0 and not victim.mobile and tick - last_alert > 120:
-			last_alert = tick
-			notice(
-				0, "critical" if victim.kind == "hq" else "warning", "Base under attack   [Space]", victim.pos
-			)
-		if visible(0, victim.cell()):
-			hit.emit(u, victim.pos, victim)
-		if victim.hp <= 0:
-			players[u.side].kills += 1
-			if u.mobile and victim.side == 1 - u.side and (victim.mobile or C.DAMAGE.has(victim.kind)):
-				u.record_kill(tick)
+		var shot := Shot.new(u, victim)
+		if _collecting:
+			_shots.append(shot)
+		else:
+			_impact(shot)
 	return u.action in ["advance", "attack", "suppress"]
+
+
+func _impact(shot: Shot) -> void:
+	var u := shot.source
+	var victim := shot.victim
+	# Several shooters can choose the same victim. Credit one finishing hit.
+	if victim.hp <= 0:
+		return
+	engagement.emit(u, victim.pos, victim)
+	victim.hp -= shot.damage
+	victim.last_hit = tick
+	if not victim.mobile and not victim.garrison and players[u.side].first_base_hit < 0:
+		players[u.side].first_base_hit = tick
+	if victim.garrison and victim.passengers and victim.hp <= victim.max_hp * C.EVACUATE_AT:
+		notice(victim.side, "lost", "Garrison evacuated", victim.pos)
+		unload(victim)
+	if victim.action in ["capture", "takeover"]:
+		victim.timer = 0
+	if (
+		not victim.mobile
+		and victim.side >= 0
+		and tick - (last_alert if victim.side == 0 else rival_alert) > 120
+	):
+		if victim.side == 0:
+			last_alert = tick
+		else:
+			rival_alert = tick
+		notice(
+			victim.side,
+			"critical" if victim.kind == "hq" else "warning",
+			"Base under attack   [Space]",
+			victim.pos
+		)
+	if visible(0, victim.cell()):
+		hit.emit(u, victim.pos, victim)
+	if visible(1, victim.cell()):
+		side_hit.emit(u, victim.pos, victim)
+	if victim.hp <= 0:
+		players[u.side].kills += 1
+		if u.mobile and hostile(u.side, victim.side) and (victim.mobile or C.DAMAGE.has(victim.kind)):
+			u.record_kill(tick)
 
 
 func move(u: E) -> void:
 	var t: E = entities.get(u.target)
 	if u.target and (not t or t.hp <= 0 or t.aboard):
-		if u.kind == "miner":
+		if u.waypoints:
+			next_order(u)
+		elif u.kind == "miner":
 			work(u)
 		else:
 			u.stop()
 		return
-	if u.action == "attack" and t and t.side != 1 - u.side:
-		u.stop()
+	if u.action == "attack" and t and not hostile(u.side, t.side):
+		next_order(u)
 		return
 	if u.action == "waiting":
 		if u.path_revision != field.revision or tick % 40 == u.id % 40:
@@ -705,20 +1015,31 @@ func move(u: E) -> void:
 			if tick % 40 == u.id % 40:
 				travel(u, t.cell())
 		elif u.waypoints:
-			travel(u, u.waypoints.pop_front())
+			next_order(u)
 		elif u.kind == "miner":
 			work(u)
 		else:
+			if u.final_facing:
+				var wanted := Vector2(u.final_facing).angle()
+				u.heading = rotate_toward(u.heading, wanted, .42)
+				if absf(angle_difference(u.heading, wanted)) > .01:
+					return
 			u.stop()
 		return
 	var goal := u.route[u.cursor]
-	var speed := u.speed
+	var speed := minf(u.speed, u.pace) if u.pace > 0 else u.speed
 	if u.kind in C.VEHICLES:
-		var turn := absf(angle_difference(u.heading, (goal - u.pos).angle()))
+		var toward: float = (goal - u.pos).angle()
+		u.reversing = (
+			u.pos.distance_to(u.destination) < 3.4 and absf(angle_difference(u.heading, toward)) > 2.5
+		)
+		var turn := absf(angle_difference(u.heading, toward + (PI if u.reversing else 0.)))
 		var desired := speed * clampf(1. - turn * .4, .08, 1.)
+		if u.reversing:
+			desired *= .62
 		if u.cursor == u.route.size() - 1 and not u.waypoints:
 			desired = minf(desired, sqrt(10. * speed * u.pos.distance_to(goal)))
-		u.ground_speed = move_toward(u.ground_speed, desired, speed * .24)
+		u.ground_speed = move_toward(u.ground_speed, desired, speed * .175)
 		speed = minf(u.ground_speed, desired)
 	# Spend the full tick's distance on straight runs instead of pausing at
 	# each tile centre. Keep turns on the path accepted by the navigation grid.
@@ -731,33 +1052,78 @@ func move(u: E) -> void:
 			if u.pos.direction_to(goal).dot(goal.direction_to(following)) > .99:
 				next = goal.move_toward(following, maxf(0., budget - u.pos.distance_to(goal)))
 	if next != u.pos:
-		u.heading = rotate_toward(u.heading, (next - u.pos).angle(), .54 if u.kind in C.VEHICLES else 1.1)
+		var look := (next - u.pos).angle()
+		if u.cursor + 1 < u.route.size() and next.distance_to(goal) < .65:
+			look = lerp_angle(
+				look, (u.route[u.cursor + 1] - goal).angle(), .48 * (1. - next.distance_to(goal) / .65)
+			)
+		u.heading = rotate_toward(
+			u.heading, look + (PI if u.reversing else 0.), .29 if u.kind in C.VEHICLES else .74
+		)
 		u.stride += u.pos.distance_to(next)
 	u.pos = next
+
+
+func _plan() -> void:
+	# Controllers can be registered in either order. Alternate priority on
+	# shared decision ticks, keyed by starting location rather than team.
+	if seats.size() > 2:
+		for i in spawn_order.size():
+			var owner: int = spawn_order[(i + tick / HZ) % spawn_order.size()]
+			if owner in eliminated:
+				continue
+			for bot in bots:
+				if bot.side == owner:
+					bot.think(self)
+		return
+	if bots.size() == 2 and tick >= bots[0].next and tick >= bots[1].next:
+		var a := 0 if bots[0].side == spawn_order[int(_right_first)] else 1
+		_right_first = not _right_first
+		bots[a].think(self)
+		bots[1 - a].think(self)
+	else:
+		for bot in bots:
+			bot.think(self)
 
 
 func step() -> void:
 	if winner != -1:
 		return
 	tick += 1
-	for bot in bots:
-		bot.think(self)
+	_plan()
 	var all := entities.values()
-	for b in players:
+	# Some orders finish together. Alternate which spawn gets the lower
+	# entity IDs on these ticks, independent of team and controller order.
+	var before := serial
+	var first_produced := false
+	for i in players.size():
+		var b := players[spawn_order[(i + _production_start) % players.size()]]
+		if b.side in eliminated:
+			continue
 		b.refresh(all)
 		var low := b.supply < b.demand
 		if low != power_alert[b.side]:
 			power_alert[b.side] = low
 			notice(b.side, "low" if low else "restored", "Low power" if low else "Grid restored")
 		b.advance(self)
+		if i == 0:
+			first_produced = serial != before
+			before = serial
+		elif players.size() == 2 and first_produced and serial != before:
+			_production_start = 1 - _production_start
+	if players.size() > 2:
+		_production_start = (_production_start + 1) % players.size()
 	if tick % 5 == 1:
 		update_vision()
 	traffic.clear()
+	_targets.rebuild(all)
+	_collecting = true
 	for u: E in all:
 		u.last_step = u.pos - u.previous
 		u.previous_bank = u.bank
 		u.previous = u.pos
 		u.previous_heading = u.heading
+		u.last_aim = u.aim
 		u.previous_altitude = u.altitude
 		if u.kind == "ore" and tick % (C.ORE_REGROW_SECONDS * HZ) == 0:
 			u.cargo = mini(u.cargo + C.ORE_LOAD.ore, C.ORE_RESERVE.ore)
@@ -785,7 +1151,7 @@ func step() -> void:
 		if u.kind == "workshop" and tick % 20 == 0:
 			for v: E in all:
 				if (
-					v.side == u.side
+					allied(v.side, u.side)
 					and v.kind in C.VEHICLES
 					and v.pos.distance_to(u.pos) < 6
 					and tick - v.last_hit >= 100
@@ -800,10 +1166,30 @@ func step() -> void:
 		if u.kind in C.PLANES:
 			Flight.step(self, u, all)
 		elif not fire(u, all) and u.mobile:
+			_moving.append(u)
+	# Everyone chooses against the same ground positions. Both sides can land
+	# a last hit on the same tick, including units in civilian shelters.
+	_collecting = false
+	for shot in _shots:
+		_impact(shot)
+	_shots.clear()
+	for u: E in _moving:
+		if u.hp > 0:
 			move(u)
+	_moving.clear()
+	for u: E in all:
+		if not u.mobile or u.hp <= 0 or u.aboard:
+			continue
+		if C.archetype(u.kind) == "armour":
+			var target: E = entities.get(u.target)
+			if target and hostile(u.side, target.side) and visible(u.side, target.cell()):
+				u.aim_goal = (target.pos - u.pos).angle()
+			elif tick - u.fired > 42:
+				u.aim_goal = u.heading
+			u.aim = rotate_toward(u.aim, u.aim_goal, .235)
 		if u.previous == u.pos:
 			u.ground_speed = 0.
-		if u.mobile and not u.aboard and u.altitude == 0:
+		if u.altitude == 0:
 			var other: E = entities.get(traffic.get(u.cell(), 0))
 			if other and u.pos.distance_to(other.pos) < .58:
 				var offset := u.pos - other.pos
@@ -815,7 +1201,11 @@ func step() -> void:
 			traffic[u.cell()] = u.id
 	for u: E in all:
 		if u.hp <= 0:
-			if rules.victory == 0 and u.kind in ["hq", "mcv"]:
+			if players.size() == 2 and rules.victory == 0 and u.kind in ["hq", "mcv"]:
 				winner = 1 - u.side if winner == -1 else 2
 			remove(u)
 	rules.update(self)
+	if players.size() > 2:
+		resolve_teams()
+	if tick % 100 == 0 or winner != -1:
+		sample_history()

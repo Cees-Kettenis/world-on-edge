@@ -46,8 +46,16 @@ func sample(world, area: Rect2, selected: Array, mixer) -> void:
 	var walker_level := 0.
 	var close_up := smoothstep(.90, 1.85, world.zoom)
 	var scores := {}
-	for u: E in world.sim.entities.values():
-		if not u.mobile or u.previous == u.pos or u.aboard or not world.can_see(u):
+	# Spatialise one representative loop per source type, irrespective of base size.
+	if world.life.freight != Vector2.INF:
+		machine("freight", world.project(world.life.freight), area, mixer, .19)
+	var sources: Array = world.on_screen if world.last_tick == world.sim.tick else world.sim.entities.values()
+	for u: E in sources:
+		if not u.mobile:
+			if u.kind in ["power", "refinery", "factory", "thermal"] and world.sim.visible(0, u.cell()):
+				machine("works", world.project(u.pos), area, mixer, .042 + .11 * close_up)
+			continue
+		if u.previous == u.pos or u.aboard or not world.can_see(u):
 			continue
 		if u.kind in C.VEHICLES and u.ground_speed == 0:
 			continue
@@ -58,7 +66,7 @@ func sample(world, area: Rect2, selected: Array, mixer) -> void:
 		var level := (1. - .62 * distance) * clampf(world.zoom, .5, 1.3)
 		if u.id in selected:
 			level *= 1.45
-		if u.kind in C.ITEMS[2]:
+		if C.is_infantry(u.kind):
 			if close_up > 0 and level > walker_level:
 				walker = u
 				walker_level = level
@@ -75,6 +83,7 @@ func sample(world, area: Rect2, selected: Array, mixer) -> void:
 		var speed := u.flight_speed if u.kind in C.PLANES else u.ground_speed
 		if u.kind == "drone":
 			speed = u.speed
+		engines[u.kind].bus = mixer.field_bus(point, area)
 		engines[u.kind].pitch_scale = .78 + .24 * clampf(speed / u.speed, 0., 1.)
 		levels[u.kind] = level * .33
 	if not walker or last_tick - last_step_tick < 6:
@@ -86,4 +95,22 @@ func sample(world, area: Rect2, selected: Array, mixer) -> void:
 	last_stride = stride
 	last_step_tick = last_tick
 	var gain := walker_level * close_up * .09
-	mixer.sound("motion/%s_%d" % [walker.kind, stride % 4], linear_to_db(gain))
+	mixer.spatial(
+		"motion/%s_%d" % [walker.kind, stride % 4], world.project(walker.pos, 0.), area, linear_to_db(gain)
+	)
+
+
+func machine(key: String, point: Vector2, area: Rect2, mixer, gain: float):
+	if not area.has_point(point):
+		return
+	var level := gain * maxf(0., 1. - point.distance_to(area.get_center()) * 2. / area.size.length())
+	if level <= levels.get(key, 0.):
+		return
+	if not engines.has(key):
+		var player := AudioStreamPlayer.new()
+		player.stream = mixer.clip(key)
+		player.volume_db = -80.
+		add_child(player)
+		engines[key] = player
+	engines[key].bus = mixer.field_bus(point, area)
+	levels[key] = level

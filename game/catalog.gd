@@ -1,5 +1,6 @@
 extends RefCounted
-## Shared definitions. Indexes in countries and maps are used only by setup.
+## Country indices also identify the roster, passive and facility throughout a match.
+enum Country { USA, GERMANY, UK, RUSSIA, CHINA, NORTH_KOREA, MEXICO }
 const NATIONS := [
 	[
 		"United States",
@@ -80,19 +81,103 @@ const MAPS := [
 		"earth": 0x9ebed1,
 		"summary": "Wide valleys lead around the ridges to two workshops."
 	},
+	{
+		"name": "Iron Curtain",
+		"size": 320,
+		"seats": 6,
+		"region": 0,
+		"earth": 0x829860,
+		"summary": "Freight yards and mill towns along a divided river valley."
+	},
+	{
+		"name": "Black Sea",
+		"size": 256,
+		"seats": 4,
+		"region": 0,
+		"earth": 0x90a467,
+		"summary": "Island ports and coastal causeways."
+	},
+	{
+		"name": "White Horizon",
+		"size": 384,
+		"seats": 8,
+		"region": 2,
+		"earth": 0xb0c7dc,
+		"summary": "Frozen lakes between winding mountain passes."
+	},
+	{
+		"name": "Borderlands",
+		"size": 192,
+		"seats": 4,
+		"region": 1,
+		"earth": 0xcd9661,
+		"summary": "Twin highways between mesas and oil towns."
+	},
+	{
+		"name": "Neon Harbour",
+		"size": 256,
+		"seats": 4,
+		"region": 0,
+		"earth": 0x658778,
+		"summary": "A canal city with three warehouse islands."
+	},
+	{
+		"name": "Broken Republic",
+		"size": 128,
+		"seats": 2,
+		"region": 0,
+		"earth": 0xa7ab6a,
+		"summary": "Riverside hamlets and a ruined hilltop fort."
+	},
+	{
+		"name": "Northern Frontier",
+		"size": 320,
+		"seats": 6,
+		"region": 2,
+		"earth": 0xd2e0ea,
+		"summary": "Research outposts along the ice shelf."
+	},
 ]
 const DIFFICULTY := ["Relaxed", "Standard", "Hard"]
 const TABS := ["Q Base", "W Sites", "E Units", "R Mech", "Y Air"]
+const NATIONAL_UNIT := ["ranger", "sentinel", "spotter", "mammoth", "outrider", "warden", "vaquero"]
+const NATIONAL_BUILDING := ["hangar", "foundry", "relay", "smelter", "academy", "reserve", "market"]
+const PASSIVE := [
+	"Aircraft fly 10% faster",
+	"Armoured vehicles have 10% more health",
+	"Scouts and drones see 3 cells farther",
+	"Factories and refineries have 15% more health",
+	"Troops train 10% faster",
+	"Defences have 20% more health",
+	"Engineers and miners move 15% faster"
+]
+const ARCHETYPES := {
+	"ranger": "pathfinder",
+	"sentinel": "armour",
+	"spotter": "pathfinder",
+	"mammoth": "armour",
+	"outrider": "scout",
+	"warden": "guard",
+	"vaquero": "scout",
+	"breaker": "guard",
+	"hangar": "factory",
+	"foundry": "factory",
+	"relay": "radar",
+	"smelter": "refinery",
+	"academy": "barracks",
+	"reserve": "power",
+	"market": "ops"
+}
 const ITEMS := [
 	["power", "barracks", "refinery", "factory", "ops"],
 	["wall", "post", "radar", "airfield", "bunker", "skyguard", "lookout"],
-	["infantry", "engineer", "medic", "pathfinder", "guard"],
-	["miner", "scout", "armour", "carrier"],
+	["infantry", "engineer", "medic", "pathfinder", "guard", "breaker", "ranger", "spotter", "warden"],
+	["miner", "scout", "armour", "carrier", "sentinel", "mammoth", "outrider", "vaquero"],
 	["drone", "jet", "transport"]
 ]
 const LANDMARKS := {"NATO": "skywatch", "Eastern Pact": "thermal", "Independent": "exchange"}
 const GARRISONS := {"inn": 4, "warehouse": 5, "hall": 6}
-const OCCUPANTS := ["infantry", "guard", "pathfinder"]
+const OCCUPANTS := ["infantry", "guard", "pathfinder", "ranger", "spotter", "warden", "breaker"]
 const GARRISON_RANGE := 6.5
 const EVACUATE_AT := .30
 const DEFENCES := ["post", "wall", "bunker", "skyguard", "lookout"]
@@ -105,6 +190,21 @@ const RUNWAY_END := Vector2(2.45, 1.90)
 const PLANES := ["jet", "transport"]
 const FLYERS := ["drone", "jet", "transport"]
 const NAMES := {
+	"ranger": "Ranger",
+	"sentinel": "Sentinel",
+	"spotter": "Spotter",
+	"mammoth": "Mammoth",
+	"outrider": "Outrider",
+	"warden": "Warden",
+	"vaquero": "Vaquero",
+	"breaker": "Anti-armour",
+	"hangar": "Flight school",
+	"foundry": "Foundry",
+	"relay": "Signal relay",
+	"smelter": "Smelter",
+	"academy": "Academy",
+	"reserve": "Grid reserve",
+	"market": "Civic centre",
 	"skywatch": "Skywatch",
 	"thermal": "Geothermal works",
 	"exchange": "Trade exchange",
@@ -147,6 +247,21 @@ const NAMES := {
 	"rich": "Rich ore"
 }
 const REQUIRE := {
+	"ranger": ["barracks", "factory"],
+	"sentinel": ["factory"],
+	"spotter": ["barracks", "factory"],
+	"mammoth": ["factory"],
+	"outrider": ["factory"],
+	"warden": ["barracks", "factory"],
+	"vaquero": ["factory"],
+	"breaker": ["barracks"],
+	"hangar": ["factory"],
+	"foundry": ["factory"],
+	"relay": ["factory"],
+	"smelter": ["factory"],
+	"academy": ["factory"],
+	"reserve": ["factory"],
+	"market": ["factory"],
 	"skywatch": ["ops", "radar"],
 	"thermal": ["ops"],
 	"exchange": ["ops"],
@@ -176,6 +291,21 @@ const REQUIRE := {
 	"carrier": ["factory", "ops"]
 }
 const TIPS := {
+	"ranger": "Fast infantry for flanking and scouting",
+	"sentinel": "Durable vehicle with an advantage against armour",
+	"spotter": "Sees 22 cells and supports troops from afar",
+	"mammoth": "Slow heavy vehicle that excels against structures",
+	"outrider": "Low-cost scout that excels against infantry",
+	"warden": "Tough infantry with bonus damage in garrisons",
+	"vaquero": "Fast vehicle with bonus damage against scouts",
+	"breaker": "Counters armour but vulnerable to infantry",
+	"hangar": "25% faster aircraft production  /  20 power",
+	"foundry": "20% faster vehicle production  /  25 power",
+	"relay": "Mobile units see 4 cells farther  /  15 power",
+	"smelter": "10% more ore income  /  25 power",
+	"academy": "New combat troops start as Veterans  /  25 power",
+	"reserve": "Supplies 135 power even when damaged",
+	"market": "National ability recharges 50% faster  /  15 power",
 	"skywatch": "Full map vision while powered  /  65 power",
 	"thermal": "250 power  /  Keeps production at full speed",
 	"exchange": "25% more ore income  /  25 power",
@@ -199,11 +329,11 @@ const TIPS := {
 	"ops": "Live radar and carriers  /  50 power",
 	"wall": "Drag in a straight line to extend a wall",
 	"post": "Guards nearby ground  /  5 power",
-	"infantry": "Mobile ground unit",
+	"infantry": "Strong in numbers against troops, weak against armour",
 	"engineer": "Enter a public building to capture it",
 	"miner": "Collects ore and returns to a refinery",
-	"scout": "Fast ground reconnaissance",
-	"armour": "Heavy ground unit",
+	"scout": "Fast reconnaissance and anti-infantry vehicle",
+	"armour": "Breaks through infantry, vulnerable to anti-armour",
 	"drone": "Airborne vision",
 	"carrier": "Carries four troops  /  D unloads",
 	"pump": "50 credits every 5 seconds",
@@ -216,7 +346,22 @@ const STARTING_CREDITS := 7000
 const ORE_LOAD := {"ore": 400, "rich": 800}
 const ORE_RESERVE := {"ore": 4 * ORE_LOAD.ore, "rich": 8 * ORE_LOAD.rich}
 const ORE_REGROW_SECONDS := 4
-const COST := {
+const DEFAULT_COST := {
+	"ranger": 325,
+	"sentinel": 1250,
+	"spotter": 350,
+	"mammoth": 1500,
+	"outrider": 380,
+	"warden": 425,
+	"vaquero": 625,
+	"breaker": 300,
+	"hangar": 950,
+	"foundry": 1150,
+	"relay": 900,
+	"smelter": 1250,
+	"academy": 1150,
+	"reserve": 850,
+	"market": 900,
 	"skywatch": 2100,
 	"thermal": 1750,
 	"exchange": 1600,
@@ -245,7 +390,24 @@ const COST := {
 	"drone": 450,
 	"carrier": 1200
 }
-const SECONDS := {
+static var COST: Dictionary = DEFAULT_COST.duplicate()
+
+const DEFAULT_SECONDS := {
+	"ranger": 10,
+	"sentinel": 29,
+	"spotter": 12,
+	"mammoth": 35,
+	"outrider": 9,
+	"warden": 14,
+	"vaquero": 15,
+	"breaker": 11,
+	"hangar": 23,
+	"foundry": 26,
+	"relay": 22,
+	"smelter": 28,
+	"academy": 27,
+	"reserve": 21,
+	"market": 22,
 	"skywatch": 35,
 	"thermal": 30,
 	"exchange": 28,
@@ -274,7 +436,15 @@ const SECONDS := {
 	"drone": 14,
 	"carrier": 30
 }
+static var SECONDS: Dictionary = DEFAULT_SECONDS.duplicate()
+
 const DEMAND := {
+	"hangar": 20,
+	"foundry": 25,
+	"relay": 15,
+	"smelter": 25,
+	"academy": 25,
+	"market": 15,
 	"skywatch": 65,
 	"exchange": 25,
 	"skyguard": 15,
@@ -287,6 +457,13 @@ const DEMAND := {
 	"post": 5
 }
 const SIZE := {
+	"hangar": Vector2i(3, 2),
+	"foundry": Vector2i(3, 2),
+	"relay": Vector2i(2, 2),
+	"smelter": Vector2i(3, 2),
+	"academy": Vector2i(2, 2),
+	"reserve": Vector2i(2, 2),
+	"market": Vector2i(2, 2),
 	"skywatch": Vector2i(3, 3),
 	"thermal": Vector2i(3, 3),
 	"exchange": Vector2i(3, 3),
@@ -314,8 +491,26 @@ const SIZE := {
 	"pump": Vector2i(2, 2)
 }
 const SITES := ["pump", "workshop", "substation", "hospital", "airport"]
-const VEHICLES := ["miner", "scout", "armour", "carrier", "mcv"]
-const HEALTH := {
+const VEHICLES := ["miner", "scout", "armour", "carrier", "mcv", "sentinel", "mammoth", "outrider", "vaquero"]
+const DEFAULT_HEALTH := {
+	"ops": 750,
+	"barracks": 750,
+	"refinery": 750,
+	"ranger": 140,
+	"sentinel": 570,
+	"spotter": 105,
+	"mammoth": 800,
+	"outrider": 155,
+	"warden": 285,
+	"vaquero": 230,
+	"breaker": 80,
+	"hangar": 850,
+	"foundry": 850,
+	"relay": 850,
+	"smelter": 850,
+	"academy": 850,
+	"reserve": 850,
+	"market": 850,
 	"skywatch": 1050,
 	"thermal": 1600,
 	"exchange": 1200,
@@ -346,7 +541,17 @@ const HEALTH := {
 	"power": 520,
 	"factory": 1100
 }
-const SPEED := {
+static var HEALTH: Dictionary = DEFAULT_HEALTH.duplicate()
+
+const DEFAULT_SPEED := {
+	"ranger": 3.4,
+	"sentinel": 1.9,
+	"spotter": 2.9,
+	"mammoth": 1.55,
+	"outrider": 4.3,
+	"warden": 1.6,
+	"vaquero": 5.0,
+	"breaker": 1.85,
 	"medic": 2.35,
 	"pathfinder": 3.1,
 	"guard": 1.7,
@@ -361,12 +566,22 @@ const SPEED := {
 	"drone": 5.1,
 	"carrier": 2.9
 }
+static var SPEED: Dictionary = DEFAULT_SPEED.duplicate()
+
 const RANKS := [
 	{"name": "Rookie", "kills": 0, "bonus": 0},
 	{"name": "Veteran", "kills": 1, "bonus": 20},
 	{"name": "Elite", "kills": 3, "bonus": 40},
 ]
-const DAMAGE := {
+const DEFAULT_DAMAGE := {
+	"ranger": 22,
+	"sentinel": 55,
+	"spotter": 16,
+	"mammoth": 69,
+	"outrider": 20,
+	"warden": 19,
+	"vaquero": 27,
+	"breaker": 33,
 	"pathfinder": 11,
 	"guard": 18,
 	"bunker": 31,
@@ -378,7 +593,17 @@ const DAMAGE := {
 	"post": 37,
 	"carrier": 23
 }
-const RANGE := {
+static var DAMAGE: Dictionary = DEFAULT_DAMAGE.duplicate()
+
+const DEFAULT_RANGE := {
+	"ranger": 4.8,
+	"sentinel": 6.4,
+	"spotter": 6.5,
+	"mammoth": 6.2,
+	"outrider": 5.2,
+	"warden": 4.1,
+	"vaquero": 5.6,
+	"breaker": 5.9,
 	"pathfinder": 4.4,
 	"guard": 3.8,
 	"bunker": 5.6,
@@ -390,6 +615,15 @@ const RANGE := {
 	"post": 7.2,
 	"carrier": 5.1
 }
+static var RANGE: Dictionary = DEFAULT_RANGE.duplicate()
+
+
+static func archetype(kind: String) -> String:
+	return ARCHETYPES.get(kind, kind)
+
+
+static func is_infantry(kind: String) -> bool:
+	return kind in ITEMS[2]
 
 
 static func defence_radius(kind: String) -> float:
@@ -399,7 +633,7 @@ static func defence_radius(kind: String) -> float:
 
 
 static func tab(kind: String) -> int:
-	if kind in LANDMARKS.values():
+	if kind in NATIONAL_BUILDING or kind in LANDMARKS.values():
 		return 0
 	for i in ITEMS.size():
 		if kind in ITEMS[i]:

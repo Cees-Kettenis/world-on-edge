@@ -82,13 +82,13 @@ Show the scene at play size with labels off. Can a new player identify the miner
 
 ## Sound direction
 
-The playable mix uses two original industrial metal tracks. *Cold Iron* runs through the title, setup and settings at 112 BPM. *Pressure* takes over in a match at 128 BPM. Distorted guitars, bass and heavy drums sit below Heart on command radio and a separate voice for each unit type. Music drops by 9 dB during speech. All voices work offline, with captions during play. See the [audio credits](../CREDITS.md).
+The industrial metal soundtrack uses low-tuned guitars, picked bass and acoustic drums. Three songs rotate in the menu. Five other songs each have a construction and combat arrangement. Bass and kick follow the main riff. Steel strikes reinforce existing accents. A single lead guitar carries the chorus. The radio keeps its own volume and lowers music by 9 dB during speech. See [playback and rendering](audio.md) and [credits](../CREDITS.md).
 
 The following table describes possible additions to this first mix.
 
 | Moment | Direction | Player information |
 | --- | --- | --- |
-| Menu to setup | Keep the riff from *Cold Iron* continuous and thin the drums while reading country details. | A dry click confirms selection. A softer tick follows keyboard focus. |
+| Menu to setup | Keep the riff from *Signal Rush* continuous and thin the drums while reading country details. | A dry click confirms selection. A softer tick follows keyboard focus. |
 | Base building | Add a light pulse as the first plant comes online. Let machinery carry the rhythm. | A rising pair of notes signals completion. A dull knock indicates blocked placement. |
 | Economy | Diesel under load, brief gravel pour, one cash-register tap at unload | Hear the first delivery clearly. Later deliveries fade with distance. |
 | Capture | Ratchet during progress, metal latch on success, short descending cue on loss | Pair each cue with a flag change and map pulse. |

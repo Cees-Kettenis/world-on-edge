@@ -39,8 +39,9 @@ func setup(sim, options: Dictionary) -> void:
 	victory = rules.victory
 	crates = rules.crates == 1
 	repack = rules.repack == 1
-	rng.seed = 2001 + sim.field.index
-	for b in sim.players:
+	rng.seed = int(options.get("seed", 2001 + sim.field.index))
+	for side in sim.spawn_order:
+		var b = sim.players[side]
 		b.cash = FUNDS[rules.funds]
 		var direction := 1 if b.home.x < sim.field.size / 2 else -1
 		var i := 0
@@ -96,7 +97,7 @@ func update(sim) -> void:
 				sim.players[unit.side].cash += reward
 				sim.notice(unit.side, "cash", "Supply crate   +%d" % reward, unit.pos)
 				drops.erase(p)
-	if victory == 0:
+	if victory == 0 or sim.players.size() > 2:
 		return
 	var remaining := [false, false]
 	for u: E in sim.entities.values():

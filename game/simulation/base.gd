@@ -23,6 +23,11 @@ const OIL_INTERVAL := 5 * HZ
 var captured := 0
 var kills := 0
 var uses := 0
+# Count only completed queue orders. Starting forces, ability grants and
+# airport arrivals do not measure how quickly a player produces units.
+var produced := [0, 0, 0]
+var first_vehicle := -1
+var first_base_hit := -1
 var starved := false
 
 
@@ -34,12 +39,28 @@ func _init(owner: int, country: int, start: Vector2i) -> void:
 	home = start
 
 
+func items(tab: int) -> Array:
+	var entries: Array = C.ITEMS[tab].duplicate()
+	if tab == 0:
+		entries.append(landmark)
+		entries.append(C.NATIONAL_BUILDING[nation])
+	elif tab in [2, 3]:
+		for unit in C.NATIONAL_UNIT:
+			if unit != C.NATIONAL_UNIT[nation]:
+				entries.erase(unit)
+	return entries
+
+
 func has(kind: String) -> bool:
 	return counts.get(kind, 0) > 0
 
 
+func online(kind: String) -> bool:
+	return has(kind) and supply >= demand
+
+
 func skywatch_online() -> bool:
-	return has("skywatch") and supply >= demand
+	return online("skywatch")
 
 
 func radar_online() -> bool:
@@ -58,12 +79,21 @@ func refresh(all: Array) -> void:
 			supply += floori(100 * u.hp / u.max_hp)
 		if u.kind == "thermal":
 			supply += floori(250 * u.hp / u.max_hp)
+		if u.kind == "reserve":
+			supply += 135
 		if u.kind == "substation":
 			supply += 75
 		demand += C.DEMAND.get(u.kind, 0)
 
 
 func missing(kind: String) -> String:
+	if kind in C.NATIONAL_UNIT and kind != C.NATIONAL_UNIT[nation]:
+		return "another country"
+	if kind in C.NATIONAL_BUILDING:
+		if kind != C.NATIONAL_BUILDING[nation]:
+			return "another country"
+		if has(kind):
+			return "Already built"
 	if kind in C.LANDMARKS.values():
 		if kind != landmark:
 			return "another faction"
@@ -123,6 +153,8 @@ func click(kind: String, right: bool) -> String:
 func advance(sim) -> void:
 	if cooldown > 0:
 		cooldown -= 1
+		if cooldown > 0 and sim.tick % 2 == 0 and online("market"):
+			cooldown -= 1
 		if cooldown == 0:
 			sim.notice(side, "online", "Ability ready")
 	if boost > 0:
@@ -143,6 +175,13 @@ func advance(sim) -> void:
 				queues[tab].pop_front()
 			continue
 		var rate := 1 if stalled else 2
+		# Half-tick bonuses preserve exact costs and stop on loss of power.
+		if tab == 2 and nation == C.Country.CHINA and sim.tick % (5 if not stalled else 10) == 0:
+			rate += 1
+		if tab == 4 and sim.tick % 2 == 0 and online("hangar"):
+			rate += 1
+		if tab == 3 and sim.tick % 5 in [0, 3] and online("foundry"):
+			rate += 1
 		if tab == 3 and boost > 0 and ability == "shift":
 			rate *= 2
 		var next := mini(job.progress + rate, job.total)

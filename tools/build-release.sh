@@ -39,11 +39,7 @@ for notice in LICENSE COPYRIGHT; do
 done
 cp "$project/CREDITS.md" "$project/assets/fonts/OFL.txt" "$scratch/notices/"
 
-echo "Importing assets and testing skirmish rules and AI matches"
-run_checked "$godot_bin" --headless --path "$project" --import
-run_checked "$godot_bin" --headless --path "$project" --script tests/rules.gd
-run_checked env XDG_DATA_HOME="$scratch/test-data" \
-  "$godot_bin" --headless --path "$project" --script tests/duel.gd
+bash "$project/tools/test.sh"
 
 cat > "$scratch/notices/START-HERE.txt" <<EOF
 World on Edge $version

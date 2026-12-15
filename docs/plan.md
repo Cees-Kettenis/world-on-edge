@@ -1,6 +1,6 @@
 # World on Edge development plan
 
-**The first AI skirmish is playable.** See the [launch instructions](../README.md) for the current build. It includes five maps, seven countries, AI at three difficulty levels, a menu, an original industrial metal score and radio voices. North Pass is the first-launch map. The checklist below also covers work beyond this build. Balance, artwork and performance still need playtesting.
+**The current alpha includes AI skirmish, two-player LAN, the five-mission Double Sold campaign and a balance simulator.** See the [launch instructions](../README.md) for current controls, features and limitations. The original design and milestones below show how the project began.
 
 ![Proposed title screen](boards/title.svg)
 

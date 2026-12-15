@@ -1,5 +1,6 @@
 extends RefCounted
 const C = preload("res://game/catalog.gd")
+const MAX_QUEUED_ORDERS := 128
 var id: int
 var kind: String
 var side: int
@@ -10,7 +11,7 @@ var previous_bank := 0.
 var bounds: Rect2i
 var hp: float
 var max_hp: float
-var seen := [false, false]
+var seen := [false, false, false, false, false, false, false, false]
 var mobile: bool
 var garrison: bool
 var site: bool
@@ -18,6 +19,13 @@ var captured_tick := 0
 var deposit: bool
 var speed: float
 var sight: float
+var aim := 0.
+var last_aim := 0.
+var aim_goal := 0.
+var fired := -1000
+var unloaded := -1000
+var exit_tick := -1000
+var reversing := false
 var heading := 0.0
 var previous_heading := 0.0
 var altitude := 0.0
@@ -37,6 +45,9 @@ var route := PackedVector2Array()
 var cursor := 0
 var path_revision := 0
 var waypoints: Array[Vector2i] = []
+var queued_orders: Array[Dictionary] = []
+var final_facing := Vector2i.ZERO
+var pace := 0.0
 var rally := Vector2i(-1, -1)
 var timer := 0
 var cooldown := 0
@@ -103,6 +114,9 @@ func stop() -> void:
 	route.clear()
 	cursor = 0
 	waypoints.clear()
+	queued_orders.clear()
+	final_facing = Vector2i.ZERO
+	pace = 0.
 	timer = 0
 	destination = Vector2i(-1, -1)
 

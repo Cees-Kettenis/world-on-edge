@@ -39,7 +39,7 @@ func frame():
 
 func build(row: int, kind: String, p: Vector2, tab := 0):
 	var s = app.screen
-	var tile := Vector2(1400, 474 + row * 49)
+	var tile := Vector2(1405 + 122 * (row % 2), 468 + 94 * (row / 2))
 	click(tile)
 	verify(s.base.current(tab).get("kind", "") == kind, "Queue " + kind)
 	for i in 1600:
@@ -83,7 +83,7 @@ func test_rally(s):
 	s.base.cash += 500
 	key(KEY_E)
 	await frame()
-	click(Vector2(1400, 524))
+	click(Vector2(1527, 468))
 	for i in 190:
 		s.sim.step()
 	var engineer = s.sim.find(0, "engineer")
@@ -244,7 +244,7 @@ func test_flight(s):
 	verify(s.base.radar_online(), "Radar online in Sites tab")
 	key(KEY_Y)
 	await frame()
-	click(Vector2(1380, 524))
+	click(Vector2(1527, 468))
 	for i in 404:
 		s.sim.step()
 	await frame()
@@ -384,9 +384,35 @@ func run():
 	app.screen.queue_redraw()
 	await frame()
 	verify(app.audio.music.playing and app.audio.track == "cold_iron", "Menu music")
-	click(Vector2(154, 576))
+	click(Vector2(154, 435))
 	await frame()
 	verify(app.screen.page == "setup", "Skirmish setup")
+	var settings := app.options.duplicate()
+	click(Vector2(1025, 110))
+	await frame()
+	await frame()
+	var lab = app.screen
+	verify(
+		lab.trials.size() == 2 and lab.trials[0].swapped != lab.trials[1].swapped, "Swapped simulator games"
+	)
+	click(Vector2(865, 90))
+	await frame()
+	verify(
+		lab.trials[0].swapped == lab.trials[1].swapped and lab.trials[1].sim.players[0].ability == "",
+		"Ability control"
+	)
+	click(Vector2(1290, 175))
+	verify(lab.trials[1].sim.players[1].ability == "", "Switch disabled team")
+	click(Vector2(1074, 90))
+	for i in 10:
+		await frame()
+	verify(lab.results.size() == 8 and lab.results[0].ticks > 0, "Open and garrison results")
+	click(Vector2(446, 298))
+	verify(lab.units[0] == 1 and lab.results.is_empty(), "Changing unit restarts trials")
+	key(KEY_ESCAPE)
+	await frame()
+	await frame()
+	verify(app.screen.page == "setup" and app.options == settings, "Simulator leaves preferences intact")
 	click(Vector2(1200, 108))
 	await frame()
 	click(Vector2(1390, 533))
@@ -423,14 +449,14 @@ func run():
 	await build(0, "power", Vector2(21.5, 54.5))
 	verify(s.ability_status() == "", "Show ready ability")
 	key(KEY_A)
-	click(Vector2(1385, 367))
+	click(Vector2(1385, 335))
 	verify(s.base.uses == 1 and "Recharging" in s.ability_status(), "Ability hotkey and cooldown")
 	for i in 10:
 		s.sim.step()
 	verify(s.base.counts.get("infantry", 0) == 3, "Deploy reserve company")
 	key(KEY_R)
 	await frame()
-	click(Vector2(1396, 524))
+	click(Vector2(1527, 468))
 	for i in 320:
 		s.sim.step()
 	await frame()
@@ -475,6 +501,8 @@ func run():
 	await test_town(app.screen)
 	await test_large_maps()
 	print("Input test failures ", errors)
+	app.remove_child(app.screen)
+	app.screen.queue_free()
 	app.audio.shutdown()
-	await create_timer(.18).timeout
+	await create_timer(.5).timeout
 	quit(1 if errors else 0)

@@ -2,6 +2,7 @@ extends RefCounted
 ## Fixed isometric projections. A ground apron meets a vertical silhouette at
 ## the origin so units can cross the front of the sprite in the depth buffer.
 const C = preload("res://game/catalog.gd")
+const Roster = preload("res://game/world/roster_art.gd")
 const CUTOUT = preload("res://game/world/cutout.gdshader")
 const EAST = preload("res://assets/art/east.png")
 const TOWN = preload("res://assets/art/town.png")
@@ -41,7 +42,7 @@ const UNITS := {
 	"infantry_back": [946, 884, 1112, 1242, .36],
 	"engineer": [502, 885, 750, 1244, .56]
 }
-const TEAM := [Color("397aff"), Color("f33b23"), Color("ffb928")]
+const TEAM = preload("res://game/simulation/roster.gd").COLORS
 # Pixel bounds and world width. The grid footprints remain in the catalog.
 const STRUCTURES := {
 	"bunker": [0, 981, 319, 1248, 1.57],
@@ -151,6 +152,8 @@ var library := {}
 
 
 func block(kind: String, western: bool) -> Array:
+	if kind in Roster.NATIONAL:
+		return Roster.NATIONAL[kind]
 	if kind in SPECIAL:
 		var alternate := western if kind == "thermal" else not western
 		return SPECIAL[kind + "_alt" if alternate else kind]
@@ -161,7 +164,20 @@ func block(kind: String, western: bool) -> Array:
 	return []
 
 
+func uses_roster(kind: String, western: bool) -> bool:
+	return not western or kind == "breaker" or kind in C.NATIONAL_UNIT
+
+
 func sheet(kind: String, western: bool) -> Texture2D:
+	if kind in Roster.NATIONAL:
+		return Roster.BUILDINGS
+	if uses_roster(kind, western):
+		if kind in Roster.VEHICLES:
+			return Roster.SPECIALISTS if kind in C.NATIONAL_UNIT else Roster.MOTOR
+		if kind in Roster.TROOPS:
+			return Roster.ACADEMY if kind in C.NATIONAL_UNIT else Roster.INFANTRY
+		if kind in Roster.AIRCRAFT:
+			return Roster.ACADEMY
 	if kind in SPECIAL:
 		return LANDMARK
 	if kind in CIVIL or kind in PROPS:
@@ -180,6 +196,13 @@ func sheet(kind: String, western: bool) -> Texture2D:
 
 
 func bounds(kind: String, western: bool) -> Array:
+	if uses_roster(kind, western):
+		if kind in Roster.VEHICLES:
+			return Roster.VEHICLES[kind][0]
+		if kind in Roster.TROOPS:
+			return Roster.TROOPS[kind][1]
+		if kind in Roster.AIRCRAFT:
+			return Roster.AIRCRAFT[kind]
 	var clip := block(kind, western)
 	if clip:
 		return clip
@@ -191,6 +214,8 @@ func bounds(kind: String, western: bool) -> Array:
 
 
 func get_model(kind: String, side := 2, reverse := false, western := false) -> Mesh:
+	if uses_roster(kind, western) and (kind in Roster.VEHICLES or kind in Roster.TROOPS):
+		return roster_model(kind, side, 7 if reverse else 1, -1, western)
 	if reverse and UNITS.has(kind + "_back"):
 		kind += "_back"
 	var key := "%s_%s_%s" % [kind, side, western]
@@ -198,8 +223,8 @@ func get_model(kind: String, side := 2, reverse := false, western := false) -> M
 		return library[key]
 	var atlas := sheet(kind, western)
 	var box := bounds(kind, western)
-	var apron := .238 if kind in STRUCTURES or kind == "wall" else .11
-	var colored := kind in STRUCTURES or kind == "wall"
+	var colored := kind in STRUCTURES or kind == "wall" or kind in Roster.NATIONAL
+	var apron := .238 if colored else .11
 	if kind in UNITS:
 		apron = .13
 		colored = true
@@ -212,6 +237,8 @@ func cache_mesh(
 	var mat := ShaderMaterial.new()
 	mat.shader = CUTOUT
 	mat.set_shader_parameter("atlas", atlas)
+	if kind in Roster.PAINT_CEILING:
+		mat.set_shader_parameter("paint_ceiling", Roster.PAINT_CEILING[kind])
 	if atlas == LANDMARK:
 		mat.set_shader_parameter("landmark", 1 if kind == "skywatch" else 2)
 	if atlas == TOWN:
@@ -224,7 +251,7 @@ func cache_mesh(
 	if kind in FOUNDATIONS or box.size() == 10:
 		mesh = structure(kind, atlas, box, mat)
 	elif kind in ["jet", "transport"]:
-		mesh = fuselage(box, mat)
+		mesh = fuselage(atlas, box, mat)
 	else:
 		mesh = card(atlas, box, apron, mat)
 	library[key] = mesh
@@ -258,7 +285,9 @@ func structure(kind: String, atlas: Texture2D, box: Array, material: Material) -
 		var bottom: float = pixels[2 * col + 1]
 		var y := bottom if n % 2 else 0.
 		surface.set_uv((Vector2(box[0], box[1]) + Vector2(x, y)) / atlas.get_size())
-		surface.set_uv2(Vector2(x / (box[2] - box[0]), 1. - y / (box[3] - box[1])))
+		# Mark the base of both walls at zero so the paint follows the ground slope.
+		var wall_height: float = bottom if kind in Roster.PAINT_CEILING else box[3] - box[1]
+		surface.set_uv2(Vector2(x / (box[2] - box[0]), 1. - y / wall_height))
 		surface.add_vertex(centre + corners[col] * .5 + Vector3.UP * (.025 + (bottom - y) * rise))
 	surface.index()
 	return surface.commit()
@@ -287,19 +316,33 @@ func card(texture: Texture2D, box: Array, apron: float, material: Material) -> A
 	return surface.commit()
 
 
+func roster_model(kind: String, side: int, direction: int, frame: int, western: bool) -> Mesh:
+	var vehicle := kind in Roster.VEHICLES
+	var pose := floori(frame * 4. / 6.) if frame >= 0 else 1
+	if vehicle:
+		pose = [1, 0, 2, 0, 1, 3, 4, 3][direction]
+	var key := "roster_%s_%d_%d" % [kind, side, pose]
+	if not library.has(key):
+		var frames: Array = Roster.VEHICLES[kind] if vehicle else Roster.TROOPS[kind]
+		cache_mesh(key, kind, sheet(kind, western), frames[pose], side, .14 if vehicle else .085, true)
+	return library[key]
+
+
 # These frames use matching foot anchors so the stride follows distance travelled.
-func moving(kind: String, side: int, direction: int, frame: int) -> Mesh:
+func moving(kind: String, side: int, direction: int, frame: int, western := false) -> Mesh:
+	if uses_roster(kind, western) and (kind in Roster.VEHICLES or kind in Roster.TROOPS):
+		return roster_model(kind, side, direction, frame, western)
 	var away := direction in [5, 6, 7]
 	if kind in FLEET:
 		var angle := [0, -1, 1, -1, 0, -1, 2, -1][direction] as int
 		if angle < 0:
-			return get_model(kind, side, away)
+			return get_model(kind, side, away, western)
 		var key := "%s_%d_view%d" % [kind, side, angle]
 		if not library.has(key):
 			cache_mesh(key, kind, CARS, FLEET[kind][angle], side, .14, true)
 		return library[key]
 	if frame < 0:
-		return get_model(kind, side, away)
+		return get_model(kind, side, away, western)
 	if kind in SUPPORT_TROOPS:
 		var pose := floori(frame * 4. / 6.)
 		var key := "%s_%d_%d" % [kind, pose, side]
@@ -328,7 +371,7 @@ func moving(kind: String, side: int, direction: int, frame: int) -> Mesh:
 
 
 # A raised centre section and swept wing surfaces let the airframe pitch and bank in 3D.
-func fuselage(box: Array, material: Material) -> ArrayMesh:
+func fuselage(atlas: Texture2D, box: Array, material: Material) -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_material(material)
@@ -342,7 +385,7 @@ func fuselage(box: Array, material: Material) -> ArrayMesh:
 				var uv := (Vector2(x, z) + Vector2(offset)) / Vector2(12, 8)
 				var height := .17 * exp(-pow((uv.x - .5) * 9., 2)) * sin(uv.y * PI)
 				surface.set_uv(
-					Vector2(lerpf(box[0], box[2], uv.x), lerpf(box[1], box[3], uv.y)) / AIR.get_size()
+					Vector2(lerpf(box[0], box[2], uv.x), lerpf(box[1], box[3], uv.y)) / atlas.get_size()
 				)
 				surface.set_normal(Vector3.UP)
 				surface.add_vertex(Vector3((uv.x - .5) * width, height + .12, (uv.y - .5) * length))

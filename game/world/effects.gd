@@ -5,6 +5,7 @@ const C = preload("res://game/catalog.gd")
 const BURST = preload("res://assets/art/burst.png")
 const VISIBLE := Rect2(-120, -120, 1540, 1140)
 signal combat_sound(key: String, pos: Vector2, height: float, level: float)
+var scars := []
 var shots := []
 var pending_impacts := {}
 var trails := []
@@ -31,6 +32,8 @@ func _ready() -> void:
 
 
 func shot(source: E, target: Vector2, victim: E) -> void:
+	if not world.sim.visible(0, source.cell()) and not world.sim.visible(0, Vector2i(target.round())):
+		return
 	var destroyed := victim != null and victim.hp <= 0
 	var height := victim.altitude + (.35 if victim.mobile else .68) if victim else .04
 	var travel_time := clampf(source.pos.distance_to(target) * .55, 1.25, 4.0)
@@ -38,14 +41,25 @@ func shot(source: E, target: Vector2, victim: E) -> void:
 	if destroyed and world.views.has(victim.id):
 		pending_impacts[victim.id] = world.sim.tick + travel_time
 	var start := source.pos
-	var heavy := source.kind in ["jet", "armour", "post", "skyguard", "bunker"]
+	var heavy := C.archetype(source.kind) in ["jet", "armour", "post", "skyguard", "bunker"]
+	if world.quality.effects and world.sim.visible(0, Vector2i(target.round())) and (heavy or destroyed):
+		if destroyed or source.id % 4 == 0:
+			scars.append([world.sim.tick + travel_time, target, 1. if destroyed else .57])
+			if scars.size() > 48:
+				scars.pop_front()
+		if world.life.alarms.is_empty() or world.life.time - world.life.alarms.back()[1] > 4.:
+			world.life.alarm(target)
+			if world.sim.field.index != 1:
+				world.life.dispatch(target)
 	var h := source.altitude + (.18 if source.kind == "jet" else (.48 if source.mobile else 1.05))
 	var muzzle := start.direction_to(target) * (.56 if heavy else .25)
 	if source.aboard:
 		h = 1.15 + (source.id % 2) * .34
 		muzzle = start.direction_to(target) * .88
 	if world.sim.visible(0, source.cell()):
-		combat_sound.emit("fire/" + source.kind, start, h, -1.5 if source.kind == "armour" else -4.)
+		combat_sound.emit(
+			"fire/" + source.kind, start, h, -1.5 if C.archetype(source.kind) == "armour" else -4.
+		)
 	shots.append(
 		{
 			"tick": world.sim.tick,
@@ -65,7 +79,18 @@ func begin_assembly(u: E, view: MeshInstance3D) -> void:
 	var duration := 11 if u.kind == "wall" else 18 + u.bounds.size.x * 5
 	if world.sim.tick >= u.placed_tick + duration:
 		return
+	# Workers are visual children of the site, never selectable game units.
+	var crew := []
+	if world.quality.animation and u.bounds.size != Vector2i.ONE:
+		for i in world.quality.animation:
+			var worker := MeshInstance3D.new()
+			worker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			worker.scale = Vector3.ONE * .74
+			view.add_child(worker)
+			crew.append(worker)
 	assemblies[u.id] = {
+		"crew": crew,
+		"side": u.side,
 		"view": view,
 		"duration": duration,
 		"start": u.placed_tick,
@@ -75,6 +100,26 @@ func begin_assembly(u: E, view: MeshInstance3D) -> void:
 		"seed": u.id,
 		"exhaust": view.get_node_or_null("Exhaust")
 	}
+
+
+func move_workers(site: Dictionary) -> void:
+	var half := Vector2(site.bounds.size) * .5
+	for index in site.crew.size():
+		var worker: MeshInstance3D = site.crew[index]
+		var t := smoothstep(.01 + index * .06, .93, site.progress)
+		var stride := t * 1.55 * (half.x if index == 0 else half.y)
+		var axis := (
+			Vector2(stride - .82 * half.x, half.y + .21)
+			if index == 0
+			else Vector2(half.x + .21, .82 * half.y - stride)
+		)
+		worker.position = Vector3(axis.x, .04 + .024 * sin(stride * TAU * 2.), axis.y)
+		var frame := floori(stride * 6.) % 6
+		if worker.get_meta("frame", -1) != frame:
+			worker.mesh = world.art.moving(
+				"engineer", world.sim.seats[site.side].color, 1, frame, world.uses_western_art(site.side)
+			)
+			worker.set_meta("frame", frame)
 
 
 func update_assemblies() -> void:
@@ -89,7 +134,11 @@ func update_assemblies() -> void:
 		if site.exhaust:
 			site.exhaust.visible = p > .9
 		if p >= 1.:
+			for worker in site.crew:
+				worker.queue_free()
 			assemblies.erase(id)
+		elif site.view.visible and site.crew:
+			move_workers(site)
 
 
 func update(now: float) -> void:
@@ -97,6 +146,8 @@ func update(now: float) -> void:
 	clock = now
 	if assemblies:
 		update_assemblies()
+	while scars and clock - scars[0][0] > 480.:
+		scars.pop_front()
 	while shots and clock - shots.front().tick > 32:
 		shots.pop_front()
 	for event in shots:
@@ -106,9 +157,9 @@ func update(now: float) -> void:
 			combat_sound.emit(key, event.end, event.level, -8. if event.destroyed else -19.)
 	while trails and clock - trails.front()[0] > 13:
 		trails.pop_front()
-	if int(clock) != sample_tick:
+	if world.quality.effects and int(clock) != sample_tick:
 		sample_tick = int(clock)
-		for unit: E in world.sim.entities.values():
+		for unit: E in world.on_screen:
 			if not unit.mobile or not world.can_see(unit) or unit.pos == unit.previous:
 				continue
 			if unit.kind == "jet" and unit.altitude > 1.:
@@ -190,6 +241,7 @@ func draw_airdrop(u: E) -> void:
 
 
 func _draw() -> void:
+	environment()
 	for site in assemblies.values():
 		if site.view.visible and VISIBLE.has_point(world.project(site.center)):
 			draw_assembly(site)
@@ -202,10 +254,19 @@ func _draw() -> void:
 			draw_circle(p, world.zoom * (1.4 + age * 4), Color(.8, .9, 1., .44 * (1. - age)), true, -1, true)
 		else:
 			sprite(9 + int(age * 2), p, 11 + age * 27, Color(.86, .75, .61, .33 * (1. - age)))
-	for u: E in world.sim.entities.values():
+	for u: E in world.on_screen:
+		if world.quality.animation:
+			activity(u)
 		if u.drop_tick >= 0 and clock - u.drop_tick < 24 and world.can_see(u):
 			draw_airdrop(u)
-		if u.side < 0 or u.site or u.hp >= u.max_hp * .5 or u.kind in C.ITEMS[2] or not world.can_see(u):
+		if (
+			u.side < 0
+			or u.site
+			or u.hp >= u.max_hp * .5
+			or C.is_infantry(u.kind)
+			or not world.sim.visible(0, u.cell())
+			or u.aboard
+		):
 			continue
 		var p: Vector2 = world.project(u.pos, u.altitude + (.53 if u.mobile else 1.05))
 		if not VISIBLE.has_point(p):
@@ -255,7 +316,7 @@ func draw_shot(event: Dictionary) -> void:
 	sprite(frame, centre, size, Color(1, 1, 1, fade * (1. - blend)))
 	if blend > 0.:
 		sprite(frame + 1, centre, size, Color(1, 1, 1, fade * blend))
-	if t < .65:
+	if world.quality.effects and t < .65:
 		for i in 13 if event.destroyed else 5:
 			var direction := Vector2.from_angle(i * 2.39996 + event.seed)
 			var speed: float = .56 + fposmod(event.seed + i * .31, .7)
@@ -263,3 +324,96 @@ func draw_shot(event: Dictionary) -> void:
 			offset.y += t * t * 2.1 - t
 			var pos := end + offset * size * zoom
 			draw_line(pos, pos - direction * size * .07 * zoom, Color(1, .69, .25, 1. - t), 1.55 * zoom, true)
+
+
+func light_pool(p: Vector2, span: float, color: Color):
+	for i in 5:
+		draw_circle(p, span * (1. - i * .18), Color(color, color.a * (.042 + i * .035)))
+	draw_circle(p, maxf(1., span * .066), color)
+
+
+func activity(u: E):
+	if u.mobile or u.deposit or u.aboard or not world.sim.visible(0, u.cell()):
+		return
+	var zoom: float = world.zoom
+	var p: Vector2 = world.project(u.pos)
+	if not VISIBLE.has_point(p):
+		return
+	var t := clock * .05
+	var dark: float = world.life.dusk
+	if dark > .04 and u.kind not in ["wall", "post"]:
+		var glow := Color(1., .74, .38, dark * .94)
+		for direction in [Vector2.RIGHT, Vector2.DOWN]:
+			var entrance: Vector2 = world.project(u.pos + direction * u.bounds.size.x * .44, .14)
+			light_pool(entrance, 17. * zoom, glow)
+	if u.side < 0 or zoom < .69:
+		return
+	if u.kind in ["radar", "skywatch", "relay"]:
+		var centre: Vector2 = world.project(u.pos, 1.6)
+		var reach := Vector2(cos(t * 2.4), sin(t * 2.4) * .55) * zoom * 12.
+		draw_line(centre, centre + reach, Color(.55, .93, 1., .48), 1.65, true)
+		light_pool(centre + reach, 4. * zoom, Color("9ff6fd"))
+	if u.kind in ["power", "reserve", "airfield", "factory", "barracks"]:
+		var lit := .35 + .65 * pow(maxf(0., cos(t * 3. + u.id)), 4.)
+		var beacon: Vector2 = world.project(u.pos, 1.88 if u.kind == "power" else 1.32)
+		light_pool(beacon, 6. * zoom, Color(1., .24, .08, lit))
+	if u.kind == "airfield" and zoom > .94:
+		for i in 5:
+			var edge := u.pos + Vector2((float(i) / 4. - .5) * (u.bounds.size.x - .66), u.bounds.size.y * .38)
+			light_pool(world.project(edge, .14), 4. * zoom, Color(1., .87, .62, .48 + dark * .39))
+	if clock - u.exit_tick < 34. and u.kind in ["factory", "barracks"]:
+		var fraction := sin(PI * (clock - u.exit_tick) / 34.)
+		var door: Vector2 = world.project(u.pos + Vector2.DOWN * (u.bounds.size.y * .48), .2)
+		var edge := Vector2(11, 5) * zoom * fraction
+		draw_line(door - edge, door + edge, Color(.99, .76, .36, .74), 2.4 * zoom, true)
+		light_pool(door, 13 * zoom * fraction, Color(1., .72, .36, .55))
+
+
+func environment():
+	var dark: float = world.life.dusk
+	if dark > .01:
+		draw_rect(Rect2(0, 0, 1600, 900), Color(.05, .105, .24, dark * .4))
+		if world.life.sunset:
+			draw_rect(Rect2(0, 0, 1600, 900), Color(.98, .44, .17, .096))
+	if not world.quality.effects:
+		return
+	var zoom: float = world.zoom
+	for location in world.life.flashers:
+		light_pool(
+			world.project(location, .62),
+			7. * zoom,
+			Color("f4362a") if int(clock / 4.) % 2 else Color("55bafa")
+		)
+	for event in scars:
+		var age: float = (clock - event[0]) / 20.
+		if age < 0. or not world.sim.visible(0, Vector2i(event[1].round())):
+			continue
+		var p: Vector2 = world.project(event[1])
+		if not VISIBLE.has_point(p):
+			continue
+		var alpha := 1. - smoothstep(17., 24., age)
+		draw_set_transform(p, 0., Vector2(zoom, zoom * .53))
+		for j in 4:
+			draw_circle(Vector2.ZERO, (15. - j * 2.) * event[2], Color(.086, .06, .046, .2 * alpha))
+		draw_set_transform(Vector2.ZERO)
+		if age < 1.1:
+			for j in 7:
+				var v: Vector2 = Vector2.from_angle(j * 2.4 + event[0]) * age * 24. * event[2]
+				v.y -= sin(age * PI / 1.1) * (15. + j * 2.)
+				draw_line(
+					p + v * zoom, p + (v + Vector2(1., 2.)) * zoom, Color(.24, .19, .16, 1. - age / 1.1), 2.
+				)
+	# A small flock lifts from a nearby impact and glides apart.
+	for alarm in world.life.alarms:
+		var age: float = world.life.time - alarm[1]
+		if age < 0. or age > 5.:
+			continue
+		for j in 4:
+			var origin: Vector2 = alarm[0] + Vector2.from_angle(float(j) * .43 + alarm[1]) * (2. + age * 3.)
+			var p: Vector2 = world.project(origin, .55 + age * 1.63)
+			if not VISIBLE.has_point(p):
+				continue
+			var flap := Vector2(3.6, cos(age * 16. + j) * 2.) * zoom
+			var ink := Color(.08, .115, .14, 1. - smoothstep(3.6, 5., age))
+			draw_line(p, p + flap, ink, 1.2, true)
+			draw_line(p, p + flap * Vector2(-1, 1), ink, 1.2, true)

@@ -193,7 +193,7 @@ static func step(sim, u: E, all: Array) -> void:
 				return
 			u.cursor = 1
 		elif u.waypoints:
-			u.destination = u.waypoints.pop_front()
+			sim.next_order(u)
 		elif not landing:
 			recall(sim, u)
 		else:

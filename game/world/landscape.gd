@@ -4,16 +4,28 @@ const C = preload("res://game/catalog.gd")
 const Field = preload("res://game/simulation/field.gd")
 
 
+# Blend the two mirrored halves of the winding road through the centre.
+static func bend(x: float, n: int) -> float:
+	var mid := (n - 1) * .5
+	var first := n * .5 - sin((x - 14.) * .175) * 10.
+	var last := n * .5 - 1. + sin((n - 1. - x - 14.) * .175) * 10.
+	return lerpf(first, last, smoothstep(mid - 1.6, mid + 1.6, x))
+
+
 # Keep props off the road centre lines painted by the terrain shader.
 static func road(field: Field, p: Vector2) -> bool:
+	if field.index >= 5:
+		return (
+			minf(absf(fposmod(p.x + 24., 48.) - 24.), absf(fposmod(p.y + 24., 48.) - 24.)) < 2.
+			or (field.tracks >= 0 and absf(p.y - field.tracks) < 1.2)
+		)
 	var mid := (field.size - 1) * .5
 	var d := (p - Vector2.ONE * mid).abs()
 	match field.index:
 		0:
 			return absf(d.y - 25) < 2. or absf(d.x - 15) < 2.
 		1:
-			var mirrored := p if p.x <= mid else Vector2.ONE * (field.size - 1) - p
-			return absf(mirrored.y - field.size * .5 + sin((mirrored.x - 14.) * .175) * 10.) < 2.5
+			return absf(p.y - bend(p.x, field.size)) < 2.5
 		2:
 			return d.y < 2.5 or absf(d.y - 26.) < 2.
 		3:
@@ -26,11 +38,23 @@ static func populate(world, field: Field, region: int) -> ImageTexture:
 	var mask := Image.create_empty(field.size, field.size, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = field.index + 4180
+	for p in field.towns:
+		var dest := Vector2i(roundi(p.x / 48.) * 48, roundi(p.y / 48.) * 48)
+		if absi(dest.x - p.x) < absi(dest.y - p.y) and dest.x < field.size:
+			dest.y = p.y
+		else:
+			dest.x = p.x
+		mask.fill_rect(
+			Rect2i(p, dest - p).abs().grow(1).intersection(field.bounds), Color(.46, 0, 0)
+		)
+		mask.fill_rect(Rect2i(p - Vector2i(5, 3), Vector2i(12, 4)), Color(.69, 0, 0))
 	for p in field.landmarks:
 		var kind := field.landmarks[p]
 		if kind in C.GARRISONS or kind in C.SITES:
 			var rect := Rect2i(p, C.SIZE[kind])
 			mask.fill_rect(rect.grow(1), Color(1, 0, 0))
+			if world.quality.vegetation > 0:
+				dress_square(world, field, kind, rect)
 			if kind in C.GARRISONS:
 				for i in 2:
 					var lamp := Vector2(p.x - 1 if i == 0 else rect.end.x, rect.end.y)
@@ -46,7 +70,10 @@ static func populate(world, field: Field, region: int) -> ImageTexture:
 				var p := Vector2i(x, y)
 				if field.at(p) != Field.LAND or road(field, p):
 					continue
-				if field.at(p + Vector2i.LEFT) != Field.WATER and field.at(p + Vector2i.RIGHT) != Field.WATER:
+				if (
+					field.at(p + Vector2i.LEFT) != Field.WATER
+					and field.at(p + Vector2i.RIGHT) != Field.WATER
+				):
 					continue
 				if rng.randf() < .55:
 					world.decorate(
@@ -56,8 +83,10 @@ static func populate(world, field: Field, region: int) -> ImageTexture:
 						rng.randf() * TAU
 					)
 	# Sparse clusters leave large passages readable. Trees clear with foundations.
-	for i in roundi(.006 * field.size * field.size):
-		var center := Vector2(rng.randf_range(3, field.size - 4), rng.randf_range(3, field.size - 4))
+	for i in roundi([.003, .006, .008][world.quality.vegetation] * field.size * field.size):
+		var center := Vector2(
+			rng.randf_range(3, field.size - 4), rng.randf_range(3, field.size - 4)
+		)
 		for j in rng.randi_range(3, 8):
 			var point := center + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(.3, 3.4)
 			var cell := Vector2i(point.round())
@@ -68,8 +97,11 @@ static func populate(world, field: Field, region: int) -> ImageTexture:
 				or mask.get_pixelv(cell).g > 0.
 			):
 				continue
-			var base := Vector2(field.spawn if cell.x < field.size / 2 else field.mirror(field.spawn))
-			var home := point.distance_to(base) < 11.
+			var home := false
+			for base in field.starts:
+				if point.distance_squared_to(Vector2(base)) < 121.:
+					home = true
+					break
 			var small := home or j > 3
 			var kind: String = ["oak", "scrub", "birch"][region]
 			if small:
@@ -82,3 +114,25 @@ static func populate(world, field: Field, region: int) -> ImageTexture:
 			world.decorate(kind, point, Vector3.ONE * scale, rng.randf() * TAU)
 			mask.set_pixelv(cell, Color(0, 0, .35 if small else .95))
 	return ImageTexture.create_from_image(mask)
+
+
+static func dress_square(world, field: Field, kind: String, rect: Rect2i) -> void:
+	var a := rect.position
+	var b := rect.end
+	var props := []
+	match kind:
+		"warehouse", "workshop":
+			props = [["van", b.x, a.y, 4.], ["crate", b.x, a.y + 1, 0.], ["crate", a.x, b.y, 0.]]
+		"inn", "hall":
+			props = [
+				["planter", a.x, b.y, 0.], ["bench", b.x, a.y, 4.], ["saloon", a.x + 1, b.y, 4.]
+			]
+		"hospital", "airport":
+			props = [["van", b.x, a.y, 0.], ["bench", a.x, b.y, 0.], ["lamp", b.x, b.y, 0.]]
+		_:
+			return
+	for prop in props:
+		var cell := Vector2i(prop[1], prop[2])
+		if field.at(cell) == Field.LAND and not road(field, cell):
+			var size := .72 if prop[0] == "crate" else 1.
+			world.decorate(prop[0], Vector2(cell), Vector3.ONE * size, prop[3])

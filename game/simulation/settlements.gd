@@ -5,9 +5,11 @@ const E = preload("res://game/simulation/entity.gd")
 const AIRPORT_INTERVAL := 90 * 20
 
 
-static func action(u: E, t: E) -> String:
+static func action(u: E, t: E, sim = null) -> String:
 	if not t or t.mobile or t.deposit:
 		return ""
+	if sim and t.side != u.side and sim.allied(u.side, t.side):
+		return "restore" if u.kind == "engineer" and not t.site and t.hp < t.max_hp else ""
 	if u.kind == "engineer":
 		if t.kind == "depot":
 			return "bridge" if t.side == -1 else ""
@@ -17,7 +19,11 @@ static func action(u: E, t: E) -> String:
 			return "restore"
 		if not t.site and t.side == u.side and t.hp < t.max_hp:
 			return "restore"
-		if t.side == 1 - u.side and t.kind in ["power", "barracks", "refinery", "factory", "radar", "ops"]:
+		if (
+			t.side >= 0
+			and t.side != u.side
+			and t.kind in ["power", "barracks", "refinery", "factory", "radar", "ops"]
+		):
 			return "takeover"
 	if t.garrison and t.side in [-1, u.side] and u.kind in C.OCCUPANTS:
 		return "garrison"
@@ -25,7 +31,7 @@ static func action(u: E, t: E) -> String:
 
 
 static func enter(sim, u: E, t: E) -> void:
-	if action(u, t) != u.action:
+	if action(u, t, sim) != u.action:
 		u.stop()
 		return
 	match u.action:
@@ -78,7 +84,7 @@ static func update(sim, u: E, all: Array) -> void:
 	elif u.kind == "hospital" and sim.tick % 20 == 0:
 		for patient: E in all:
 			if (
-				patient.side == u.side
+				sim.allied(u.side, patient.side)
 				and patient.kind in C.ITEMS[2]
 				and not patient.aboard
 				and patient.hp > 0

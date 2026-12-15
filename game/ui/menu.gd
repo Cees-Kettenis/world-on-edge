@@ -1,5 +1,16 @@
 extends "res://game/ui/panel.gd"
 const Rules = preload("res://game/simulation/skirmish_rules.gd")
+const Balance = preload("res://game/simulation/balance.gd")
+const Video = preload("res://game/ui/video.gd")
+const Profile = preload("res://game/simulation/profile.gd")
+const Replay = preload("res://game/simulation/replay.gd")
+const Bindings = preload("res://game/ui/bindings.gd")
+const Bot = Balance.Match.Bot
+signal navigate(page: String)
+signal simulate
+var warning := ""
+var replay_available := false
+var ability_key := Bindings.new().name_for(KEY_A)
 var show_rules := false
 const CHART = preload("res://assets/chart.png")
 const Field = preload("res://game/simulation/field.gd")
@@ -12,15 +23,39 @@ const RADIO_TESTS := [
 	"welcome", "units/infantry_ready", "units/engineer_ready", "units/armour_ready", "units/jet_ready"
 ]
 var preview: Field
+const R = preload("res://game/simulation/roster.gd")
+var rows: Array
+var panorama: Node3D
+var brass_time := 0.
+var chart: ImageTexture
+var notice := ""
+var picked := -1
+var details := -1
+const MAP := Rect2(170, 270, 460, 460)
 
 
 func _ready() -> void:
+	rows = R.rows_for(options)
+	if page == "home":
+		show_panorama()
+	replay_available = FileAccess.file_exists(Replay.FILE)
+	options.personality = clampi(options.get("personality", 0), 0, Bot.PERSONALITIES.size() - 1)
 	mixer.score("cold_iron")
 	if intro > 0:
 		mixer.say("welcome")
 
 
+func show_panorama():
+	if DisplayServer.get_name() == "headless" or panorama:
+		return
+	panorama = preload("res://game/ui/command_view.gd").new()
+	add_child(panorama)
+
+
 func _process(delta: float) -> void:
+	if page == "home":
+		brass_time += delta
+		queue_redraw()
 	if intro > 0:
 		intro = maxf(0, intro - delta)
 		queue_redraw()
@@ -28,44 +63,13 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	regions.clear()
-	draw_texture_rect(CHART, Rect2(-intro * 24, -intro * 14, 1600 + intro * 48, 900 + intro * 28), false)
+	tip = ""
+	if page == "home" and panorama:
+		draw_texture_rect(panorama.shade, Rect2(0, 0, 1600, 900), false)
+	else:
+		draw_texture_rect(CHART, Rect2(0, 0, 1600, 900), false)
 	if page == "home":
-		for i in 3:
-			var x := 104 + i * 32
-			draw_colored_polygon(
-				PackedVector2Array(
-					[Vector2(x, 151), Vector2(x + 24, 151), Vector2(x + 12, 173), Vector2(x - 12, 173)]
-				),
-				ORANGE
-			)
-		label("WORLD", 88, 324, 193, TEXT, true)
-		label("ON EDGE", 88, 455, 193, TEXT, true)
-		for i in 3:
-			var y := 540 + i * 82
-			var id: String = ["setup", "settings", "exit"][i]
-			var r := Rect2(102, y, 399, 65)
-			var hot := r.has_point(pointer)
-			if i == 0 or hot:
-				draw_colored_polygon(
-					PackedVector2Array(
-						[
-							r.position,
-							r.position + Vector2(400, 0),
-							r.end - Vector2(22, 0),
-							r.position + Vector2(0, 65)
-						]
-					),
-					ORANGE.lightened(.15 if hot else 0.0) if i == 0 else PANEL
-				)
-				draw_polyline(
-					PackedVector2Array([Vector2(439, y + 25), Vector2(448, y + 33), Vector2(439, y + 41)]),
-					INK if i == 0 else TEXT,
-					3,
-					true
-				)
-			label(["SKIRMISH", "SETTINGS", "QUIT"][i], 125, y + 43, 31, INK if i == 0 else TEXT, true)
-			region(r, id)
-		label("01    /    COLD IRON", 125, 854, 17, DIM)
+		draw_home()
 	else:
 		draw_rect(Rect2(0, 0, 1600, 900), Color("081319cb"))
 		box(98, 86, 8, 52, ORANGE)
@@ -79,12 +83,88 @@ func _draw() -> void:
 		draw_rect(Rect2(0, 0, 1600, 900), Color(0.025, .05, .065, minf(1, intro * .69)))
 
 
+func wheel(centre: Vector2, radius: float, angle: float, teeth: int, shade: Color):
+	draw_set_transform(centre, angle)
+	for i in teeth:
+		var direction := Vector2.from_angle(i * TAU / teeth)
+		draw_line(
+			direction * radius * .83, direction * radius, shade, radius * 2. * sin(PI / teeth) * .46, true
+		)
+	draw_arc(Vector2.ZERO, radius * .81, 0., TAU, 96, shade, radius * .135, true)
+	draw_arc(Vector2.ZERO, radius * .665, 0., TAU, 96, shade, 1.4, true)
+	for i in 6:
+		var direction := Vector2.from_angle(i * TAU / 6.)
+		draw_line(direction * radius * .17, direction * radius * .68, shade, radius * .065, true)
+	draw_circle(Vector2.ZERO, radius * .18, shade, true, -1., true)
+	draw_set_transform(Vector2.ZERO)
+
+
+func draw_home() -> void:
+	var copper := Color("e69750")
+	# An offset pair of engraved wheels sits under the navigation.
+	wheel(Vector2(-56, 848), 304., brass_time * .047, 48, Color(copper, .068))
+	wheel(Vector2(306, 662), 152., -brass_time * .094, 24, Color(copper, .047))
+	var hub := Vector2(145, 104)
+	wheel(hub, 44., -brass_time * .3, 16, copper)
+	draw_circle(hub, 26., INK, true, -1, true)
+	for i in 3:
+		var x := hub.x - 12 + i * 12
+		draw_colored_polygon(
+			PackedVector2Array([Vector2(x, 95), Vector2(x + 9, 95), Vector2(x, 113), Vector2(x - 9, 113)]),
+			Color("ffd299")
+		)
+	for i in 3:
+		var start := Vector2(199., 94. + i * 9.)
+		draw_line(start, start + Vector2(139 - i * 33, 0), Color(copper, .85 - i * .2), 4., true)
+	label("WORLD", 94, 249, 138, Color("672f1f"), true)
+	label("ON EDGE", 94, 346, 138, Color("672f1f"), true)
+	label("WORLD", 91, 246, 138, Color("fff0ce"), true)
+	label("ON EDGE", 91, 343, 138, Color("fff0ce"), true)
+	draw_line(Vector2(101, 373), Vector2(450, 373), Color(copper, .55), 2., true)
+	for x in [101, 450]:
+		draw_circle(Vector2(x, 373), 3., copper, true, -1, true)
+	for i in 6:
+		var code: String = ["setup", "campaign", "lan", "replay", "settings", "exit"][i]
+		var title: String = ["Skirmish", "Campaign", "Multiplayer", "Last replay", "Settings", "Quit"][i]
+		var r := Rect2(100, 407 + i * 67, 350, 55)
+		var enabled := i != 3 or replay_available
+		var hot := enabled and r.has_point(pointer)
+		if hot or i == 0:
+			surface(r, copper.lightened(.1 if hot else 0.) if i == 0 else Color("324559bc"), 5)
+			label("›", 410, r.position.y + 38, 34, INK if i == 0 else TEXT, true)
+		label(
+			title, 121, r.position.y + 37, 29, INK if i == 0 else (TEXT if enabled else Color("707e8d")), true
+		)
+		if enabled:
+			region(r, code)
+	if warning:
+		label(warning, 100, 855, 20, GOLD)
+	elif not replay_available and Rect2(100, 608, 350, 55).has_point(pointer):
+		label("Finish a skirmish to unlock replays", 100, 855, 20, DIM)
+
+
 func draw_settings() -> void:
+	button("controls", "CONTROLS", 645, 88, 185, 50)
+	button("profiles", "BALANCE PROFILES", 848, 88, 263, 50)
+	button("balance", "SIMULATOR", 1129, 88, 207, 50)
 	surface(Rect2(100, 190, 644, 540), Color(BG, .96), 17, LINE, true)
 	label("AUDIO MIX", 136, 249, 32, ORANGE, true)
 	sliders(136, 290, 572)
-	label("COLD IRON     /     PRESSURE", 136, 526, 25, TEXT, true)
-	label("Original industrial metal score", 136, 559, 23, DIM)
+	label("Skirmish music", 136, 530, 23, TEXT, true)
+	button("song_prev", "‹", 346, 497, 51, 46)
+	button("song", Mixer.TITLES[mixer.choice], 405, 497, 232, 46, mixer.choice > 0)
+	button("song_next", "›", 645, 497, 51, 46)
+	label(
+		(
+			"Rotates through %d songs" % Mixer.SONGS.size()
+			if not mixer.choice
+			else "Previewing combat mix    /    Loops in game"
+		),
+		136,
+		571,
+		19,
+		DIM
+	)
 	label("Radio    /    Command and unit voices", 136, 614, 22)
 	button("sample", "TEST RADIO", 136, 643, 204, 48)
 	label(
@@ -95,116 +175,321 @@ func draw_settings() -> void:
 		DIM
 	)
 	surface(Rect2(770, 190, 730, 540), Color(BG, .96), 17, LINE, true)
-	label("CONTROLS", 810, 249, 32, ORANGE, true)
-	var y := 297
-	for row in [
-		"Left click     /     drag|Select a unit or draw a box",
-		"Right click|Move, interact or cancel placement",
-		"Middle drag   /   arrows|Pan the camera",
-		"A|Activate national ability",
-		"Q   W   E   R   Y|Base, sites, troops, vehicles, air",
-		"Z   /   Enter|Plot waypoints or send route",
-		"Shift + right click|Append waypoint",
-		"D   /   S   /   G|Deploy, stop or guard",
-		"Ctrl + number|Assign group, number recalls",
-		"Ctrl + Shift + right click|Attack move",
-		"H   /   Space|Home or latest alert",
-		"K   /   L|Repair or sell",
-		"Mouse wheel|Zoom at cursor",
-		"Esc    /    F11|Pause match or toggle fullscreen"
-	]:
-		label(row.get_slice("|", 0), 810, y, 22)
-		label(row.get_slice("|", 1), 1100, y, 22, DIM)
-		y += 31
+	label("GRAPHICS", 810, 249, 32, ORANGE, true)
+	var keys := ["effects", "shadows", "vegetation", "animation", "hud"]
+	for row in keys.size():
+		var key: String = keys[row]
+		var y := 284 + row * 74
+		var hud := key == "hud"
+		label("HUD scale" if hud else key.capitalize(), 810, y + 32, 24, TEXT, true)
+		var choices := ["80%", "90%", "100%"] if hud else ["Low", "Medium", "High"]
+		var current: int = Video.hud if hud else Video.quality[key]
+		for index in 3:
+			button(
+				"video_%s_%d" % [key, index], choices[index], 1036 + 144 * index, y, 136, 49, current == index
+			)
+	box(810, 659, 650, 1, LINE)
+	label("Skirmish balance    /    " + Profile.label(), 810, 697, 21, GREEN, true)
+	if warning:
+		label(warning, 103, 807, 21, GOLD, true, 1380)
+
+
+func bake_map() -> void:
+	preview = Field.new(options.map, rows.size())
+	var n := preview.size
+	var noise := FastNoiseLite.new()
+	noise.frequency = .082
+	noise.seed = 1043 + options.map
+	var pixels := PackedInt32Array()
+	var land := Color.hex((C.MAPS[options.map].earth << 8) | 255)
+	for y in n:
+		for x in n:
+			var at := Vector2i(x, y)
+			var tile := preview.at(at)
+			var light := (
+				.31
+				+ .18 * noise.get_noise_2d(x, y)
+				+ .09 * noise.get_noise_2d(x * 3., y * 3.)
+				+ .064 * sin(x * .08 + y * .17)
+			)
+			var color := land.darkened(light)
+			if tile == 1:
+				color = Color("3a4953") if preview.at(at + Vector2i.UP) == 1 else Color("8f9c97")
+			if tile == 2:
+				color = Color("23546b")
+			if tile == 3:
+				color = Color("e4c68d")
+			if (x % 48 == 0 or y % 48 == 0) and tile == 0 and options.map >= 5:
+				color = color.lerp(TEXT, .27)
+			if y == preview.tracks:
+				color = INK
+			pixels.append(color.to_abgr32())
+	chart = ImageTexture.create_from_image(
+		Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, pixels.to_byte_array())
+	)
+
+
+func flag(id: int, x: int, y: int):
+	var paper := Color("ebece2")
+	var red := Color("cd3d46")
+	var blue := Color("214778")
+	box(x, y, 32, 20, red)
+	match id:
+		0:
+			for j in 5:
+				box(x, y + j * 4 + 2, 32, 2, paper)
+			box(x, y, 15, 11, blue)
+			for j in 6:
+				box(x + 3 + 4 * (j % 3), y + 3 + (j / 3) * 4, 1.5, 1.5, paper)
+		1:
+			box(x, y, 32, 7, INK)
+			box(x, y + 13, 32, 7, GOLD)
+		2:
+			box(x, y, 32, 20, blue)
+			for d in [1, -1]:
+				draw_line(Vector2(x, y + (10 - 10 * d)), Vector2(x + 32, y + 10 + 10 * d), paper, 3.)
+			box(x, y + 6, 32, 8, paper)
+			box(x + 12, y, 8, 20, paper)
+			box(x, y + 8, 32, 4, red)
+			box(x + 14, y, 4, 20, red)
+		3:
+			box(x, y, 32, 7, paper)
+			box(x, y + 7, 32, 6, blue)
+		4:
+			draw_circle(Vector2(x + 7, y + 6), 3, GOLD)
+			for j in 4:
+				draw_circle(Vector2(x + 11 + sin(j) * 3, y + 2 + j * 3), .8, GOLD)
+		5:
+			for j in [0, 15]:
+				box(x, y + j, 32, 5, paper)
+				box(x, y + (0 if j == 0 else 16), 32, 4, blue)
+			draw_circle(Vector2(x + 9, y + 10), 4, paper)
+			draw_circle(Vector2(x + 9, y + 10), 2, red)
+		6:
+			box(x, y, 11, 20, Color("26855e"))
+			box(x + 11, y, 10, 20, paper)
+			draw_circle(Vector2(x + 16, y + 10), 2, Color("8b6333"))
 
 
 func draw_setup() -> void:
-	surface(Rect2(100, 183, 654, 642), Color(BG, .96), 17, LINE, true)
-	if not preview or preview.index != options.map:
-		preview = Field.new(options.map)
-	var f := preview
-	var scale_px := 460.0 / f.size
-	label(C.MAPS[f.index].name.to_upper(), 144, 240, 37, TEXT, true)
-	label("%d × %d" % [f.size, f.size], 445, 236, 22, GREEN, true, 120, HORIZONTAL_ALIGNMENT_RIGHT)
-	button("left", "<", 584, 202, 54, 46)
-	button("right", ">", 651, 202, 54, 46)
-	var origin := Vector2(196, 270)
-	box(196, 270, 460, 460, Color.hex((C.MAPS[f.index].earth << 8) | 255).darkened(.28))
-	for y in f.size:
-		for x in f.size:
-			var terrain := f.at(Vector2i(x, y))
-			if terrain:
-				draw_rect(
-					Rect2(origin + Vector2(x, y) * scale_px, Vector2.ONE * (scale_px + .2)),
-					[BG, Color("303e41"), Color("18516b"), DIM][terrain]
-				)
-	var compact := f.size > 100
-	for p in f.landmarks:
-		var pt := origin + Vector2(p) * scale_px
-		var id: String = f.landmarks[p]
-		if id in C.GARRISONS:
-			box(pt.x - 3, pt.y - 3, 6, 6, Color("ccdae0"))
-		elif id in ["rich", "ore"]:
-			draw_circle(pt, 10 if id == "rich" else 7, Color("f8c359"))
+	if not preview or preview.index != options.map or preview.starts.size() != rows.size():
+		bake_map()
+	var item: Dictionary = C.MAPS[options.map]
+	var capacity: int = item.get("seats", 2)
+	surface(Rect2(99, 182, 617, 644), Color(BG, .96), 14, LINE)
+	label(item.name, 130, 239, 38, TEXT, true)
+	button("left", "‹", 568, 201, 55, 46)
+	button("right", "›", 638, 201, 55, 46)
+	draw_texture_rect(chart, MAP, false)
+	draw_rect(MAP, Color(TEXT, .28), false, 1.)
+	region(MAP, "swap")
+	for p in preview.landmarks:
+		var k: String = preview.landmarks[p]
+		var pos := MAP.position + (Vector2(p) + Vector2(.5, .5)) * MAP.size / preview.size
+		if k in ["ore", "rich", "pump"]:
+			draw_circle(pos, 4 if k != "pump" else 3, GOLD if k != "pump" else INK)
+		elif k in C.GARRISONS:
+			box(pos.x - 1, pos.y - 1, 3, 3, Color(TEXT, .6))
 		else:
-			draw_circle(pt, 10 if compact else 13, TEXT)
-			label(
-				id[0].to_upper(),
-				pt.x - 11,
-				pt.y + (5 if compact else 7),
-				15 if compact else 20,
-				INK,
-				true,
-				22,
-				HORIZONTAL_ALIGNMENT_CENTER
-			)
-	for i in 2:
-		var a := origin + Vector2(f.spawn if (i == 0) != options.swap else f.mirror(f.spawn)) * scale_px
-		draw_circle(a, 14 if compact else 21, INK)
-		draw_circle(a, 12 if compact else 16, Color("5bb8fe") if i == 0 else RED)
-		label(str(i + 1), a.x - 5, a.y + 7, 21, INK, true)
-	region(Rect2(origin, Vector2.ONE * 460), "swap")
-	label(C.MAPS[f.index].summary, 125, 773, 21, TEXT, false, 604, HORIZONTAL_ALIGNMENT_CENTER)
+			draw_circle(pos, 3, TEXT)
+	for i in rows.size():
+		var seat: Dictionary = rows[i]
+		var pos := (
+			MAP.position + (Vector2(preview.starts[seat.spawn]) + Vector2.ONE * .5) * MAP.size / preview.size
+		)
+		draw_circle(pos, 16, INK)
+		draw_circle(pos, 13, R.COLORS[seat.color])
+		label(str(i + 1), pos.x - 12, pos.y + 6, 20, TEXT, true, 24, HORIZONTAL_ALIGNMENT_CENTER)
+		if picked == i:
+			draw_arc(pos, 19, 0, TAU, 24, TEXT, 2, true)
+		region(Rect2(pos - Vector2.ONE * 18, Vector2.ONE * 36), "spot:" + str(i))
 	label(
-		"Click map to swap starts     /     Gold marks ore",
-		125,
-		803,
+		"%d × %d     /     %d players" % [item["size"], item["size"], capacity],
+		120,
+		768,
+		22,
+		GREEN,
+		true,
+		569,
+		HORIZONTAL_ALIGNMENT_CENTER
+	)
+	label(
+		"Select another marker to swap starts" if picked >= 0 else item.summary,
+		120,
+		801,
 		19,
 		DIM,
 		false,
-		604,
+		569,
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
-	surface(Rect2(780, 183, 720, 549), Color(BG, .96), 17, LINE, true)
-	button("rules", "COUNTRIES" if show_rules else "MATCH RULES", 1129, 88, 207, 50, show_rules)
-	button("random", "RANDOMISE", 780, 752, 224, 73)
-	button("play", "START SKIRMISH   >", 1023, 752, 477, 73, true)
+	button("rules", "PLAYERS" if show_rules else "MATCH RULES", 1129, 88, 207, 50, show_rules)
+	button("tools", "TOOLS", 938, 88, 158, 50)
+	surface(Rect2(747, 182, 755, 548), Color(BG, .96), 14, LINE)
+	button("random", "Randomise", 748, 752, 222, 73)
+	button("play", "START SKIRMISH    ›", 990, 752, 512, 73, true)
 	if show_rules:
 		draw_rules()
-		return
-	for i in 2:
-		var key := "enemy" if i else "player"
-		var row: Array = C.NATIONS[options[key]]
-		var y := 222 + i * 195
-		label(
-			("02    COMPUTER" if i else "01    YOU") + "     /     " + row[1].to_upper(),
-			817,
-			y,
-			21,
-			RED if i else Color("7acbff"),
-			true
+		button(
+			"day",
+			"Day cycle   " + ("On" if options.day_cycle else "Off"),
+			1055,
+			202,
+			247,
+			43,
+			options.day_cycle
 		)
-		label(row[0], 816, y + 53, 44, TEXT, true)
-		button(key + "-", "<", 1330, y + 9, 54, 46)
-		button(key + "+", ">", 1396, y + 9, 54, 46)
-		label(row[2] + "    /    A" if i == 0 else row[2], 817, y + 92, 25, ORANGE, true)
-		label(row[3], 817, y + 118, 19, DIM)
-		var landmark: String = C.LANDMARKS[row[1]]
-		label(C.NAMES[landmark] + "    /    " + C.TIPS[landmark], 817, y + 140, 17, GREEN)
-		box(817, y + 147, 636, 1, LINE)
-	label("AI LEVEL", 817, 622, 21, DIM, true)
-	for i in 3:
-		button("level" + str(i), C.DIFFICULTY[i], 817 + i * 214, 644, 205, 50, i == options.level)
+		return
+	label("PLAYERS", 775, 230, 25, TEXT, true)
+	button("preset", "Teams", 949, 199, 125, 43)
+	button("ffa", "Free for all", 1087, 199, 145, 43)
+	button("less", "−", 1292, 199, 46, 43)
+	label(str(rows.size()), 1351, 229, 24, TEXT, true, 41, HORIZONTAL_ALIGNMENT_CENTER)
+	button("more", "+", 1403, 199, 46, 43)
+	for i in 4:
+		label(["COUNTRY", "TEAM", "DIFFICULTY", "STYLE"][i], [828, 1058, 1140, 1300][i], 280, 17, DIM, true)
+	details = -1
+	for i in rows.size():
+		var y := 294 + i * 50
+		var r: Dictionary = rows[i]
+		var n: int = r.nation
+		var tint: Color = R.COLORS[r.color]
+		var hot := Rect2(766, y, 709, 46).has_point(pointer)
+		if hot or i == 0:
+			surface(Rect2(765, y, 714, 46), Color(tint, .135), 6)
+		draw_circle(Vector2(791, y + 23), 14, tint)
+		label(str(i + 1), 774, y + 29, 18, TEXT, true, 34, HORIZONTAL_ALIGNMENT_CENTER)
+		region(Rect2(769, y, 46, 46), "color:" + str(i), "Change colour")
+		flag(n, 828, y + 13)
+		label(C.NATIONS[n][0], 871, y + 30, 21, TEXT, true)
+		region(Rect2(816, y, 224, 46), "nation:" + str(i))
+		if Rect2(816, y, 224, 46).has_point(pointer):
+			details = i
+		button("team:" + str(i), R.LETTERS[r.team], 1052, y + 4, 54, 38)
+		if i:
+			button(
+				"level:" + str(i),
+				C.DIFFICULTY[r.level],
+				1125,
+				y + 4,
+				136,
+				38,
+				false,
+				"First wave from " + Balance.clock(Bot.FIRST_WAVE[r.level] * 20)
+			)
+			button(
+				"style:" + str(i),
+				Bot.PERSONALITIES[r.style],
+				1273,
+				y + 4,
+				192,
+				38,
+				false,
+				Bot.PERSONALITY_TIPS[r.style]
+			)
+		else:
+			label("You", 1141, y + 30, 20, GREEN, true)
+	if rows.size() < capacity:
+		button("add", "+  Add computer", 774, 302 + rows.size() * 50, 243, 39)
+	elif capacity == 2:
+		button("expand", "More players   ›   Iron Curtain", 772, 435, 369, 49)
+	if details >= 0:
+		var n: int = rows[details].nation
+		var row: Array = C.NATIONS[n]
+		surface(Rect2(131, 528, 545, 188), Color(INK, .98), 9, LINE, true)
+		label(row[0] + "    /    " + row[1], 150, 568, 24, TEXT, true)
+		label(row[2] + "    [" + ability_key + "]", 150, 599, 21, ORANGE, true)
+		label(row[3], 150, 627, 18, TEXT)
+		label(C.PASSIVE[n], 150, 656, 18, GREEN)
+		label(
+			(
+				C.NAMES[C.NATIONAL_UNIT[n]]
+				+ "   /   "
+				+ C.NAMES[C.NATIONAL_BUILDING[n]]
+				+ "   /   "
+				+ C.NAMES[C.LANDMARKS[row[1]]]
+			),
+			150,
+			689,
+			19,
+			DIM
+		)
+	if warning or notice or tip:
+		label(warning if warning else (tip if tip else notice), 770, 719, 18, GOLD)
+	elif rows.size() < 7:
+		label("Click to change    /    Right-click to cycle back", 773, 700, 19, DIM)
+
+
+func resize_lobby(count: int):
+	var limit: int = C.MAPS[options.map].get("seats", 2)
+	count = clampi(count, 2, limit)
+	while rows.size() > count:
+		rows.pop_back()
+	while rows.size() < count:
+		var i := rows.size()
+		var seat := R.seat(i, (i + 2) % 7, options.level, i % 7)
+		seat.color = -1
+		rows.append(seat)
+	for key in ["color", "spawn"]:
+		var available := range(8 if key == "color" else count)
+		for row in rows:
+			available.erase(row[key])
+		for row in rows:
+			if row[key] < 0 or (key == "spawn" and row[key] >= count):
+				row[key] = available.pop_front()
+	picked = -1
+
+
+func edit_lobby(code: String, direction: int):
+	notice = ""
+	if code.contains(":"):
+		var k := code.get_slice(":", 0)
+		var i := int(code.get_slice(":", 1))
+		if k == "spot":
+			if picked < 0:
+				picked = i
+			else:
+				R.exchange(rows, picked, i, "spawn")
+				picked = -1
+		elif k == "color":
+			var next := posmod(rows[i].color + direction, 8)
+			for j in rows.size():
+				if rows[j].color == next:
+					rows[j].color = rows[i].color
+			rows[i].color = next
+		elif k in ["team", "nation", "level", "style"]:
+			var limits := {"team": rows.size(), "nation": 7, "level": 3, "style": 7}
+			rows[i][k] = posmod(rows[i][k] + direction, limits[k])
+	elif code in ["left", "right", "expand"]:
+		options.map = (
+			5 if code == "expand" else posmod(options.map + (1 if code == "right" else -1), C.MAPS.size())
+		)
+		resize_lobby(5 if code == "expand" else rows.size())
+	elif code in ["add", "more", "less"]:
+		if code != "less" and rows.size() >= C.MAPS[options.map].get("seats", 2):
+			if rows.size() == 8:
+				notice = "Eight players maximum"
+			else:
+				options.map = 7 if rows.size() >= 6 else 5
+		resize_lobby(rows.size() + (-1 if code == "less" else 1))
+	elif code in ["preset", "ffa"]:
+		for i in rows.size():
+			rows[i].team = i if code == "ffa" else i % 2
+	elif code == "random":
+		for seat in rows:
+			seat.nation = randi() % 7
+			seat.style = randi() % 7
+	elif code == "swap":
+		R.exchange(rows, 0, 1, "spawn")
+	elif code == "day":
+		options.day_cycle = not options.day_cycle
+	else:
+		return false
+	R.commit(options, rows)
+	if not R.valid(rows, options.map):
+		notice = "Assign at least two different teams."
+	queue_redraw()
+	return true
 
 
 func draw_rules() -> void:
@@ -239,9 +524,13 @@ func _input(event: InputEvent) -> void:
 			code = "home"
 		if event.keycode == KEY_ENTER:
 			code = "play" if page == "setup" else "setup"
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	elif (
+		event is InputEventMouseButton
+		and event.pressed
+		and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]
+	):
 		pointer = event.position
-		if adjust(pointer):
+		if event.button_index == MOUSE_BUTTON_LEFT and adjust(pointer):
 			return
 		code = hit_test(pointer)
 	else:
@@ -250,41 +539,67 @@ func _input(event: InputEvent) -> void:
 		intro = 0
 		queue_redraw()
 		return
+	var backwards: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT
+	if backwards and not code.contains(":"):
+		return
 	if code:
 		mixer.sound("tap")
+	if page == "setup" and edit_lobby(code, -1 if backwards else 1):
+		return
+	if page == "setup" and code == "home" and not R.valid(rows, options.map):
+		rows[1].team = (rows[0].team + 1) % rows.size()
+		R.commit(options, rows)
+	if code.begins_with("video_"):
+		var key := code.get_slice("_", 1)
+		var value := int(code.get_slice("_", 2))
+		if key == "hud":
+			Video.hud = value
+		else:
+			Video.quality[key] = value
+		if Video.save() != OK:
+			warning = "Could not save display settings."
+		queue_redraw()
+		return
 	if code.begins_with("rule_"):
 		var parts := code.split("_")
 		options[Rules.KEYS[int(parts[1])]] = int(parts[2])
 		queue_redraw()
 		return
 	match code:
+		"campaign", "lan", "replay", "controls", "profiles":
+			navigate.emit(code)
+		"tools", "balance":
+			if not R.valid(rows, options.map):
+				notice = "Assign at least two teams."
+			else:
+				simulate.emit()
 		"rules":
 			show_rules = not show_rules
 		"defaults":
 			options.merge(Rules.defaults(), true)
+			options.day_cycle = false
 		"exit":
 			get_parent().shutdown()
 		"setup", "home", "settings":
+			if mixer.track == "preview":
+				mixer.score("cold_iron")
 			page = code
+			if page == "home":
+				show_panorama()
+			elif panorama:
+				panorama.queue_free()
+				panorama = null
 			show_rules = false
+		"song_prev", "song", "song_next":
+			mixer.choose_song(-1 if code == "song_prev" else 1)
 		"sample":
 			mixer.radio.stop()
 			mixer.say(RADIO_TESTS[preview_index], 3)
 			preview_index = (preview_index + 1) % RADIO_TESTS.size()
-		"left", "right":
-			options.map = posmod(options.map + (1 if code == "right" else -1), C.MAPS.size())
-		"swap":
-			options.swap = not options.swap
-		"random":
-			options.map = randi() % C.MAPS.size()
-			options.player = randi() % C.NATIONS.size()
-			options.enemy = randi() % C.NATIONS.size()
 		"play":
-			launch.emit()
-		_:
-			if code.begins_with("level"):
-				options.level = int(code.right(1))
-			elif code.ends_with("+") or code.ends_with("-"):
-				var key := code.left(-1)
-				options[key] = posmod(options[key] + (1 if code.ends_with("+") else -1), C.NATIONS.size())
+			if R.valid(rows, options.map):
+				R.commit(options, rows)
+				launch.emit()
+			else:
+				notice = "Assign at least two different teams."
 	queue_redraw()

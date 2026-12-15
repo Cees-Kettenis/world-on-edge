@@ -15,8 +15,12 @@ var landmarks: Dictionary[Vector2i,String] = {}
 var revision := 0
 var crossings := {}
 
+var starts: Array[Vector2i] = []
+var towns: Array[Vector2i] = []
+var tracks := -1
 
-func _init(id: int) -> void:
+
+func _init(id: int, seats := 2) -> void:
 	index = id
 	size = C.MAPS[id].size
 	bounds = Rect2i(0, 0, size, size)
@@ -27,6 +31,10 @@ func _init(id: int) -> void:
 	grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	grid.update()
+	if id >= 5:
+		preload("res://game/simulation/regions.gd").generate(self, seats)
+		return
+	starts.assign([spawn, mirror(spawn)])
 	for x in size / 2:
 		for y in size:
 			var p := Vector2i(x, y)
