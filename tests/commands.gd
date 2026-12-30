@@ -21,7 +21,29 @@ func order(command: Dictionary) -> void:
 	record.record(sim.tick, command)
 
 
+func large_formation() -> void:
+	var game := Match.new(5, 0, 1, -1)
+	var ids := []
+	var origin := game.players[0].home
+	for i in 1000:
+		var p := game.field.near(origin + Vector2i(i % 32 - 16, i / 32 - 16))
+		ids.append(game.add("infantry", 0, p).id)
+	var command := {"op": "group", "action": "move", "point": origin, "ids": ids}
+	check(Commands.apply(game, 0, command), "Accept 1000-unit orders")
+	var used := {}
+	for id in ids:
+		var u := game.entities[id]
+		check(u.action == "move" and not u.route.is_empty(), "Ground unit has a route")
+		check(not used.has(u.destination), "Distinct destination")
+		if used.size() < 64:
+			check(u.destination == game.field.near(origin, used), "Preserve existing ring order")
+		used[u.destination] = true
+	ids.resize(Commands.GROUP_LIMIT + 1)
+	check(not Commands.apply(game, 0, command), "Reject oversized orders")
+
+
 func _initialize() -> void:
+	large_formation()
 	Replay.Profile.apply({"cost": {"power": 830}})
 	record.begin(options)
 	sim = Match.new(2, 0, 3, 1, false, options)

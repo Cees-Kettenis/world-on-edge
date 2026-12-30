@@ -3,3 +3,5 @@ build/
 dist/
 *.tmp
 __pycache__/
+
+/game/native/

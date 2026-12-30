@@ -42,15 +42,29 @@ func build(row: int, kind: String, p: Vector2, tab := 0):
 	var tile := Vector2(1405 + 122 * (row % 2), 468 + 94 * (row / 2))
 	click(tile)
 	verify(s.base.current(tab).get("kind", "") == kind, "Queue " + kind)
+	if kind == "power" and not s.base.has("power"):
+		verify(s.opening_hint().is_empty(), "Do not suggest another building while constructing")
+		click(tile, MOUSE_BUTTON_RIGHT)
+		verify("resume" in s.opening_hint(), "Show how to resume a held building")
+		click(tile)
 	for i in 1600:
 		s.sim.step()
 		if s.base.ready(tab) == kind:
 			break
 	await frame()
+	if kind == "power" and not s.base.has("power"):
+		verify("place" in s.opening_hint(), "Keep the placement prompt after the radio message")
 	click(tile)
 	verify(s.mode == kind, "Ready " + kind)
+	var expected: int = s.base.projected_power(kind)
+	if kind == "power" and not s.base.has("power"):
+		verify(s.power_preview(kind) == "100 power spare", "Preview a new generator")
+		if "--capture" in OS.get_cmdline_user_args():
+			await frame()
+			app.get_viewport().get_texture().get_image().save_png("res://build/placement.png")
 	click(s.world.project(p))
 	verify(s.mode == "" and s.base.has(kind), "Place " + kind)
+	verify(s.base.supply - s.base.demand == expected, "Power projection agrees with placement")
 	await frame()
 
 
@@ -242,6 +256,24 @@ func test_flight(s):
 	await build(2, "radar", Vector2(12.5, 54.5), 1)
 	await build(3, "airfield", Vector2(17.5, 56), 1)
 	verify(s.base.radar_online(), "Radar online in Sites tab")
+	s.refresh_contacts(true)
+	var own_dots: int = s.ground_dots.visible_instance_count
+	var intruder = s.sim.add("infantry", 1, s.base.home + Vector2i(2, 1))
+	s.sim.update_vision()
+	s.refresh_contacts(false)
+	verify(s.ground_dots.visible_instance_count == own_dots, "Offline radar hides enemy troops")
+	s.refresh_contacts(true)
+	verify(s.ground_dots.visible_instance_count == own_dots + 1, "Powered radar shows visible troops")
+	intruder.aboard = 1
+	s.refresh_contacts(true)
+	verify(s.ground_dots.visible_instance_count == own_dots, "Passengers stay hidden")
+	intruder.aboard = 0
+	s.sim.remove(intruder)
+	var supply: int = s.base.supply
+	s.base.supply = s.base.demand + 10
+	verify(s.power_preview("modular") == "5 power short   /   Radar offline", "Warn before losing radar")
+	verify(s.power_preview("wall").is_empty(), "No warning for passive walls")
+	s.base.supply = supply
 	key(KEY_Y)
 	await frame()
 	click(Vector2(1527, 468))
@@ -312,8 +344,8 @@ func test_town(s):
 	s.center(inn.pos)
 	await frame()
 	click(s.world.project(troop.pos, .4))
-	click(s.world.project(inn.pos), MOUSE_BUTTON_RIGHT)
-	verify(troop.action == "garrison", "Right-click sends troops inside")
+	click(s.world.project(inn.pos))
+	verify(troop.action == "garrison", "Classic click sends troops inside")
 	for i in 70:
 		s.sim.step()
 	await frame()
@@ -330,6 +362,11 @@ func test_town(s):
 		s.sim.step()
 		await frame()
 		verify(not s.world.shortcuts.has(depot.bounds.position), "Render rebuilt bridge")
+		s.sim.field.demolish(depot.bounds.position)
+		depot.side = -1
+		s.sim.step()
+		await frame()
+		verify(s.world.shortcuts.has(depot.bounds.position), "Remove demolished bridge")
 	var airport = s.sim.find(-1, "airport")
 	airport.side = 0
 	airport.captured_tick = s.sim.tick + 1 - s.Match.Settlements.AIRPORT_INTERVAL
@@ -357,6 +394,19 @@ func test_large_maps():
 		var size: int = s.C.MAPS[index].size
 		if index == 3:
 			await test_town(s)
+		if index == 6:
+			var slip: Vector2i = s.sim.field.shipyards.values()[0]
+			var vessel = s.sim.add("carrier", 0, slip)
+			s.center(slip)
+			s.sim.step()
+			await frame()
+			verify(s.world.views[vessel.id].mesh == s.world.life.miniature("gunboat"), "Water model")
+			var beach = s.sim.field.near(slip)
+			s.sim.send_group([vessel.id], beach, "move")
+			for i in 60:
+				s.sim.step()
+			await frame()
+			verify(s.world.views[vessel.id].mesh != s.world.life.miniature("gunboat"), "Land model")
 		verify(s.radar.get_width() == size and s.base.home.x > 99, "Large map and swapped start")
 		var far := Vector2i(size - 12, size - 13)
 		var point: Vector2 = s.map_point(Vector2(far))
@@ -427,6 +477,21 @@ func run():
 	var s = app.screen
 	verify(app.audio.music.playing and app.audio.track == "pressure", "Game music")
 	verify(s.first().kind == "mcv", "MCV selected")
+	verify(s.bindings.classic, "Classic commands by default")
+	var chart: Image = s.radar.get_image()
+	var land := Color.hex((App.Battle.C.MAPS[2].earth << 8) | 255)
+	verify(chart.get_pixelv(s.base.home).to_rgba32() == land.to_rgba32(), "Radar shows visible terrain")
+	verify(
+		chart.get_pixelv(s.sim.players[1].home).to_rgba32() == land.darkened(.63).to_rgba32(),
+		"Radar shades unscouted terrain"
+	)
+	click(s.world.project(Vector2(22, 49)))
+	verify(s.first().destination == Vector2i(22, 49), "Classic left click moves")
+	click(Vector2(450, 350), MOUSE_BUTTON_RIGHT)
+	verify(not s.first(), "Classic right click deselects")
+	verify("Select" in s.opening_hint(), "Explain how to deploy after deselecting")
+	s.selected.append(s.sim.find(0, "mcv").id)
+	s.bindings.classic = false
 	key(KEY_A)
 	verify(not s.base.uses and "barracks" in s.banner, "Show ability lock")
 	key(KEY_D)
@@ -498,6 +563,20 @@ func run():
 	await frame()
 	verify(app.screen != s and app.screen.first().kind == "mcv", "Rematch")
 	await test_coverage(app.screen)
+	var fresh = app.screen
+	fresh.sim.add("power", 0, Vector2i(10, 45))
+	fresh.sim.add("hangar", 0, Vector2i(10, 52))
+	fresh.sim.step()
+	fresh.base.strike_wait = 0
+	await frame()
+	click(Vector2(1410, 353))
+	verify(fresh.mode == "strike", "Target national strike")
+	click(fresh.world.project(Vector2(fresh.base.home)))
+	await frame()
+	verify(fresh.sim.strikes.size() == 1, "Launch national strike")
+	for i in 124:
+		fresh.sim.step()
+	await frame()
 	await test_town(app.screen)
 	await test_large_maps()
 	print("Input test failures ", errors)

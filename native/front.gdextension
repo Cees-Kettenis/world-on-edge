@@ -1,0 +1,9 @@
+[configuration]
+entry_symbol = "front_init"
+compatibility_minimum = "4.5"
+reloadable = false
+
+[libraries]
+linux.x86_64 = "res://game/native/libfront.so"
+windows.x86_64 = "res://game/native/front.dll"
+macos = "res://game/native/libfront.dylib"

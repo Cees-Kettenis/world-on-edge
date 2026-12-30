@@ -5,10 +5,33 @@ const C = preload("res://game/catalog.gd")
 const BURST = preload("res://assets/art/burst.png")
 const VISIBLE := Rect2(-120, -120, 1540, 1140)
 signal combat_sound(key: String, pos: Vector2, height: float, level: float)
+
+
+class Tracer:
+	var tick: int
+	var origin: Vector2
+	var h: float
+	var end: Vector2
+	var level: float
+	var heavy: bool
+	var destroyed: bool
+	var seed: float
+	var time: float
+	var duration: float
+
+
 var scars := []
-var shots := []
+var shots: Array[Tracer] = []
 var pending_impacts := {}
-var trails := []
+var arrivals: Array[Tracer] = []
+var particles := preload("res://game/world/instance_table.gd").new(3)
+var particle_revision := -1
+var smoke := MultiMesh.new()
+var debris := MultiMesh.new()
+var dust: Array[MultiMesh] = []
+var emissions := []
+var particle := QuadMesh.new()
+var impacts := MultiMesh.new()
 var assemblies := {}
 var clock := 0.0
 var sample_tick := -1
@@ -18,17 +41,92 @@ var world
 func _ready() -> void:
 	world = get_parent()
 	z_index = -1
-	var shader := Shader.new()
-	shader.code = """shader_type canvas_item;
-	void fragment(){
-		if (TEXTURE_PIXEL_SIZE.x < .002) {
-			vec2 d = fract(UV*4.)*2.-1.;
-			COLOR.a *= 1.-smoothstep(.65,.98,length(d));
-		}
-	}"""
+	particle.size = Vector2.ONE
+	prepare_batch(impacts, 18)
+	prepare_batch(smoke, 5)
+	prepare_batch(debris, 11)
+	particles.reserve(1)
+	particles.upload()
 	var mat := ShaderMaterial.new()
-	mat.shader = shader
+	mat.shader = preload("res://game/world/effects.gdshader")
+	mat.set_shader_parameter("events", particles.texture)
+	mat.set_shader_parameter("sparks", world.quality.effects > 0)
 	material = mat
+
+
+# Each effect has a fixed number of quads. The shader uses UV.x to identify
+# the part and INSTANCE_ID to find its event, even while the camera is moving.
+func prepare_batch(batch: MultiMesh, parts: int) -> void:
+	var vertices := PackedVector2Array()
+	var labels := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for part in parts:
+		var offset := vertices.size()
+		for corner in [Vector2(-.5, -.5), Vector2(.5, -.5), Vector2(.5, .5), Vector2(-.5, .5)]:
+			vertices.append(corner)
+			labels.append(Vector2(part, 0))
+		for index in [0, 1, 2, 0, 2, 3]:
+			indices.append(offset + int(index))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = labels
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	batch.mesh = mesh
+	batch.transform_format = MultiMesh.TRANSFORM_2D
+	batch.use_custom_data = true
+	batch.custom_aabb = AABB(Vector3(-220, -220, -1), Vector3(2040, 1340, 2))
+
+
+func size_batch(batch: MultiMesh, count: int, tag: float) -> void:
+	if batch.instance_count < count:
+		batch.instance_count = nearest_po2(count)
+		for i in batch.instance_count:
+			batch.set_instance_transform_2d(i, Transform2D.IDENTITY)
+			batch.set_instance_custom_data(i, Color(0, 0, 0, tag))
+	batch.visible_instance_count = count
+
+
+func upload_particles() -> void:
+	particle_revision = world.troops.revision
+	particles.reserve(shots.size() + world.effect_sources.size() + scars.size())
+	var live := 0
+	for event in shots:
+		if clock >= event.tick + event.time + event.duration:
+			continue
+		shots[live] = event
+		var i := live * 3
+		particles.data[i] = Vector4(event.origin.x, event.origin.y, event.h, event.tick)
+		particles.data[i + 1] = Vector4(event.end.x, event.end.y, event.level, event.time)
+		particles.data[i + 2] = Vector4(event.seed, event.duration, float(event.heavy), float(event.destroyed))
+		live += 1
+	shots.resize(live)
+	size_batch(impacts, live, -2.)
+	var mat := material as ShaderMaterial
+	mat.set_shader_parameter("smoke_first", live)
+	var burning := 0
+	for u: E in world.effect_sources:
+		if (u.side < 0 or u.site or u.hp >= u.max_hp * .5 or u.infantry
+				or not world.sim.visible(0, u.cell()) or u.aboard):
+			continue
+		var i := (live + burning) * 3
+		var height := u.altitude + (.53 if u.mobile else 1.05)
+		particles.data[i] = Vector4(u.pos.x, u.pos.y, height, u.id)
+		particles.data[i + 1] = Vector4(15. if u.mobile else 35., float(u.hp < u.max_hp * .33), 0, 0)
+		burning += 1
+	size_batch(smoke, burning, -3.)
+	mat.set_shader_parameter("debris_first", live + burning)
+	var marks := 0
+	for scar in scars:
+		var p: Vector2 = scar[1]
+		if world.sim.visible(0, Vector2i(p.round())):
+			particles.data[(live + burning + marks) * 3] = Vector4(p.x, p.y, scar[0], scar[2])
+			marks += 1
+	size_batch(debris, marks, -4.)
+	if live + burning + marks > 0:
+		particles.upload()
 
 
 func shot(source: E, target: Vector2, victim: E) -> void:
@@ -38,12 +136,16 @@ func shot(source: E, target: Vector2, victim: E) -> void:
 	var height := victim.altitude + (.35 if victim.mobile else .68) if victim else .04
 	var travel_time := clampf(source.pos.distance_to(target) * .55, 1.25, 4.0)
 	# Damage is instant in the simulation. Keep the model visible until the tracer hits.
-	if destroyed and world.views.has(victim.id):
-		pending_impacts[victim.id] = world.sim.tick + travel_time
+	if destroyed:
+		if world.views.has(victim.id) or world.troops.hold(victim, world.sim.tick + travel_time):
+			pending_impacts[victim.id] = world.sim.tick + travel_time
 	var start := source.pos
 	var heavy := C.archetype(source.kind) in ["jet", "armour", "post", "skyguard", "bunker"]
 	if world.quality.effects and world.sim.visible(0, Vector2i(target.round())) and (heavy or destroyed):
 		if destroyed or source.id % 4 == 0:
+			if not victim or victim.altitude < .5:
+				world.damage.impact(world.sim.tick + travel_time, target, destroyed and victim.vehicle,
+					victim.heading if victim else 0., heavy)
 			scars.append([world.sim.tick + travel_time, target, 1. if destroyed else .57])
 			if scars.size() > 48:
 				scars.pop_front()
@@ -60,19 +162,20 @@ func shot(source: E, target: Vector2, victim: E) -> void:
 		combat_sound.emit(
 			"fire/" + source.kind, start, h, -1.5 if C.archetype(source.kind) == "armour" else -4.
 		)
-	shots.append(
-		{
-			"tick": world.sim.tick,
-			"origin": start + muzzle,
-			"h": h,
-			"end": target,
-			"level": height,
-			"heavy": heavy,
-			"destroyed": destroyed,
-			"seed": source.id * 3.57 + clock,
-			"time": travel_time
-		}
-	)
+	var event := Tracer.new()
+	event.tick = world.sim.tick
+	event.origin = start + muzzle
+	event.h = h
+	event.end = target
+	event.level = height
+	event.heavy = heavy
+	event.destroyed = destroyed
+	event.seed = source.id * 3.57 + clock
+	event.time = travel_time
+	event.duration = 24. if destroyed else (10. if heavy else 5.)
+	shots.append(event)
+	arrivals.append(event)
+	particle_revision = -1
 
 
 func begin_assembly(u: E, view: MeshInstance3D) -> void:
@@ -141,6 +244,33 @@ func update_assemblies() -> void:
 			move_workers(site)
 
 
+# Keep each tick's dust together, oldest first. A plume lives for 13 ticks,
+# so 14 reusable batches cover the full trail even at fractional frame times.
+func emit_dust(points: PackedVector3Array) -> void:
+	if not points:
+		return
+	var cloud: MultiMesh
+	if dust.size() < 14:
+		cloud = MultiMesh.new()
+		cloud.mesh = particle
+		cloud.transform_format = MultiMesh.TRANSFORM_2D
+		cloud.use_custom_data = true
+		cloud.custom_aabb = AABB(Vector3(-120, -120, -1), Vector3(1840, 1140, 2))
+	else:
+		cloud = dust.pop_front()
+		emissions.pop_front()
+	if cloud.instance_count < points.size():
+		cloud.instance_count = nearest_po2(points.size())
+		for i in cloud.instance_count:
+			cloud.set_instance_transform_2d(i, Transform2D.IDENTITY)
+	for i in points.size():
+		var p := points[i]
+		cloud.set_instance_custom_data(i, Color(p.x, p.y, clock, p.z))
+	cloud.visible_instance_count = points.size()
+	dust.append(cloud)
+	emissions.append(clock)
+
+
 func update(now: float) -> void:
 	var previous := clock
 	clock = now
@@ -148,28 +278,35 @@ func update(now: float) -> void:
 		update_assemblies()
 	while scars and clock - scars[0][0] > 480.:
 		scars.pop_front()
-	while shots and clock - shots.front().tick > 32:
-		shots.pop_front()
-	for event in shots:
-		var arrival: float = event.tick + event.time
-		if previous < arrival and arrival <= clock and clock - arrival < 4.:
+	# Only pending audio cues require a sub-tick CPU check. The GPU controls
+	# the entire visual lifetime, including the tracer crossing its target.
+	var waiting := 0
+	for event in arrivals:
+		var arrival := event.tick + event.time
+		if clock < arrival:
+			arrivals[waiting] = event
+			waiting += 1
+		elif previous < arrival and clock - arrival < 4.:
 			var key := "impact" if event.destroyed else ("heavy" if event.heavy else "hit")
 			combat_sound.emit(key, event.end, event.level, -8. if event.destroyed else -19.)
-	while trails and clock - trails.front()[0] > 13:
-		trails.pop_front()
+	arrivals.resize(waiting)
+	if particle_revision != world.troops.revision:
+		upload_particles()
 	if world.quality.effects and int(clock) != sample_tick:
 		sample_tick = int(clock)
+		var points := PackedVector3Array()
 		for unit: E in world.on_screen:
-			if not unit.mobile or not world.can_see(unit) or unit.pos == unit.previous:
+			if not (unit.vehicle or unit.kind == "jet") or unit.pos == unit.previous:
 				continue
 			if unit.kind == "jet" and unit.altitude > 1.:
 				var back := Vector2.from_angle(unit.heading)
 				for side in [-1, 1]:
-					trails.append(
-						[clock, unit.pos - back * .7 + back.orthogonal() * side * .18, unit.altitude, true]
-					)
-			elif unit.kind in C.VEHICLES and (unit.id + sample_tick) % 3 == 0:
-				trails.append([clock, unit.pos - Vector2.from_angle(unit.heading) * .55, 0., false])
+					var p: Vector2 = unit.pos - back * .7 + back.orthogonal() * side * .18
+					points.append(Vector3(p.x, p.y, 3. + unit.altitude))
+			elif unit.vehicle and (unit.id + sample_tick) % 3 == 0:
+				var p := unit.pos - Vector2.from_angle(unit.heading) * .55
+				points.append(Vector3(p.x, p.y, 2.))
+		emit_dust(points)
 	queue_redraw()
 
 
@@ -241,89 +378,31 @@ func draw_airdrop(u: E) -> void:
 
 
 func _draw() -> void:
+	var projection: Transform2D = world.ground_to_screen
+	var mat := material as ShaderMaterial
+	mat.set_shader_parameter("clock", clock)
+	mat.set_shader_parameter("zoom", world.zoom)
+	mat.set_shader_parameter("projection_axes", Vector4(projection.x.x, projection.x.y, projection.y.x, projection.y.y))
+	mat.set_shader_parameter("projection_origin", projection.origin)
+	mat.set_shader_parameter("height_axis", world.height_axis)
 	environment()
 	for site in assemblies.values():
 		if site.view.visible and VISIBLE.has_point(world.project(site.center)):
 			draw_assembly(site)
-	for trail in trails:
-		var age: float = (clock - trail[0]) / 13.
-		var p: Vector2 = world.project(trail[1], trail[2] + age * .24)
-		if not VISIBLE.has_point(p):
-			continue
-		if trail[3]:
-			draw_circle(p, world.zoom * (1.4 + age * 4), Color(.8, .9, 1., .44 * (1. - age)), true, -1, true)
-		else:
-			sprite(9 + int(age * 2), p, 11 + age * 27, Color(.86, .75, .61, .33 * (1. - age)))
-	for u: E in world.on_screen:
-		if world.quality.animation:
+	if emissions and clock - emissions.back() <= 13.:
+		for i in dust.size():
+			if clock - emissions[i] <= 13.:
+				draw_multimesh(dust[i], BURST)
+	var animated: bool = world.quality.animation > 0
+	for u: E in world.effect_sources:
+		if animated and not u.mobile:
 			activity(u)
 		if u.drop_tick >= 0 and clock - u.drop_tick < 24 and world.can_see(u):
 			draw_airdrop(u)
-		if (
-			u.side < 0
-			or u.site
-			or u.hp >= u.max_hp * .5
-			or C.is_infantry(u.kind)
-			or not world.sim.visible(0, u.cell())
-			or u.aboard
-		):
-			continue
-		var p: Vector2 = world.project(u.pos, u.altitude + (.53 if u.mobile else 1.05))
-		if not VISIBLE.has_point(p):
-			continue
-		var size := 15. if u.mobile else 35.
-		var phase := fposmod(clock + u.id * 5.37, 28.) / 28.
-		for i in 3:
-			var t := fposmod(phase + i / 3., 1.)
-			var drift: Vector2 = Vector2(-.58 * t + sin(u.id + t * 6) * .07, -1.45 * t) * size * world.zoom
-			sprite(8 + int(t * 3), p + drift, size * (.57 + t), Color(.46, .45, .46, .72 * (1. - t)))
-		if u.hp < u.max_hp * .33:
-			var flicker := fposmod(clock * .58 + u.id, 4.)
-			var flame := p - Vector2(0, size * .25 * world.zoom)
-			sprite(12 + int(flicker), flame, size, Color(1., 1., 1., 1. - fmod(flicker, 1.)))
-			sprite(12 + (int(flicker) + 1) % 4, flame, size, Color(1., 1., 1., fmod(flicker, 1.)))
-	for event in shots:
-		draw_shot(event)
-
-
-func draw_shot(event: Dictionary) -> void:
-	var age: float = clock - event.tick
-	var end: Vector2 = world.project(event.end, event.level)
-	var start: Vector2 = world.project(event.origin, event.h)
-	if not VISIBLE.has_point(end) and not VISIBLE.has_point(start):
-		return
-	var weight := 1.0 if event.heavy else .6
-	var zoom: float = world.zoom
-	if age < 2.2:
-		sprite(1, start, 41 * weight, Color(1, 1, .85, 1. - age / 2.2))
-	if age < event.time:
-		var progress: float = age / event.time
-		var tip := start.lerp(end, progress)
-		var tail := start.lerp(end, maxf(0., progress - .26))
-		draw_line(tail, tip, Color(1., .42, .09, .58), 4.2 * weight * zoom, true)
-		draw_line(tail, tip, Color(1., .93, .64), 1.6 * zoom, true)
-		return
-	var impact: float = age - event.time
-	var duration := 24.0 if event.destroyed else (10. if event.heavy else 5.)
-	if impact >= duration:
-		return
-	var t := impact / duration
-	var size := 82. if event.destroyed else 36. * weight
-	var centre := end + Vector2(-.29, -.66) * size * t * t * zoom
-	var frame := mini(11, int(1. + t * 11.)) if event.destroyed or event.heavy else (1 if t < .44 else 9)
-	var fade := 1. - t * t
-	var blend := fmod(t * 11., 1.) if (event.destroyed or event.heavy) and frame < 11 else 0.
-	sprite(frame, centre, size, Color(1, 1, 1, fade * (1. - blend)))
-	if blend > 0.:
-		sprite(frame + 1, centre, size, Color(1, 1, 1, fade * blend))
-	if world.quality.effects and t < .65:
-		for i in 13 if event.destroyed else 5:
-			var direction := Vector2.from_angle(i * 2.39996 + event.seed)
-			var speed: float = .56 + fposmod(event.seed + i * .31, .7)
-			var offset := direction * Vector2(1., .58) * t * speed
-			offset.y += t * t * 2.1 - t
-			var pos := end + offset * size * zoom
-			draw_line(pos, pos - direction * size * .07 * zoom, Color(1, .69, .25, 1. - t), 1.55 * zoom, true)
+	if smoke.visible_instance_count > 0:
+		draw_multimesh(smoke, BURST)
+	if impacts.visible_instance_count > 0:
+		draw_multimesh(impacts, BURST)
 
 
 func light_pool(p: Vector2, span: float, color: Color):
@@ -384,25 +463,16 @@ func environment():
 			7. * zoom,
 			Color("f4362a") if int(clock / 4.) % 2 else Color("55bafa")
 		)
-	for event in scars:
-		var age: float = (clock - event[0]) / 20.
-		if age < 0. or not world.sim.visible(0, Vector2i(event[1].round())):
-			continue
-		var p: Vector2 = world.project(event[1])
-		if not VISIBLE.has_point(p):
-			continue
-		var alpha := 1. - smoothstep(17., 24., age)
-		draw_set_transform(p, 0., Vector2(zoom, zoom * .53))
-		for j in 4:
-			draw_circle(Vector2.ZERO, (15. - j * 2.) * event[2], Color(.086, .06, .046, .2 * alpha))
-		draw_set_transform(Vector2.ZERO)
-		if age < 1.1:
-			for j in 7:
-				var v: Vector2 = Vector2.from_angle(j * 2.4 + event[0]) * age * 24. * event[2]
-				v.y -= sin(age * PI / 1.1) * (15. + j * 2.)
-				draw_line(
-					p + v * zoom, p + (v + Vector2(1., 2.)) * zoom, Color(.24, .19, .16, 1. - age / 1.1), 2.
-				)
+	for item in world.damage.falling:
+		var age: float = (clock - item[1]) / 17.
+		var p: Vector2 = world.project(Vector2(item[2].x, item[2].z))
+		if VISIBLE.has_point(p):
+			for i in 4:
+				var drift := Vector2((i - 1.5) * 23., -age * (48. + i * 9.))
+				sprite(12 + (int(age * 9.) + i) % 4, p + drift * zoom, 68., Color(1., .8, .57, 1. - age))
+				sprite(9, p + (drift + Vector2.UP * 27.) * zoom, 69. + age * 77., Color(.38, .34, .29, .72))
+	if debris.visible_instance_count > 0:
+		draw_multimesh(debris, BURST)
 	# A small flock lifts from a nearby impact and glides apart.
 	for alarm in world.life.alarms:
 		var age: float = world.life.time - alarm[1]

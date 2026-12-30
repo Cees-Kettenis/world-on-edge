@@ -19,6 +19,7 @@ const STARTERS := [
 var victory := 0
 var crates := false
 var repack := true
+enum Reward { REPAIR = -1, SCOUT = -2, VETERAN = -3 }
 var drops := {}
 var rng := RandomNumberGenerator.new()
 
@@ -65,6 +66,8 @@ func supply_drop(sim) -> void:
 		if not sim.field.is_clear(a) or not sim.field.is_clear(b) or drops.has(a) or drops.has(b):
 			continue
 		var value := rng.randi_range(2, 5) * 100
+		if sim.tick > 0 and rng.randi_range(0, 3) != 0:
+			value = -rng.randi_range(1, 3)
 		drops[a] = value
 		drops[b] = value
 		break
@@ -83,6 +86,31 @@ func is_objective(u: E) -> bool:
 	return u.kind in ["hq", "mcv"] or victory == 2 or (victory == 1 and not u.mobile)
 
 
+func collect(sim, unit: E, reward: int) -> void:
+	var message := ""
+	match reward:
+		Reward.REPAIR:
+			for ally: E in sim.entities.values():
+				if ally.side == unit.side and ally.mobile and ally.hp > 0 and ally.hp < ally.max_hp and ally.pos.distance_to(unit.pos) <= 6:
+					ally.hp = ally.max_hp
+					message = "Field repairs"
+		Reward.SCOUT:
+			var cell: Vector2i = sim.field.near(unit.cell(), sim.traffic, 3)
+			if cell.x >= 0 and sim.field.route(unit.cell(), cell):
+				sim.add("scout", unit.side, cell)
+				message = "Scout reinforcement"
+		Reward.VETERAN:
+			if C.DAMAGE.has(unit.kind) and unit.rank + 1 < C.RANKS.size():
+				unit.rank += 1
+				unit.promoted_tick = sim.tick
+				message = "Unit promoted"
+	if message.is_empty():
+		var amount := reward if reward > 0 else 300
+		sim.players[unit.side].cash += amount
+		message = "+%d credits" % amount
+	sim.notice(unit.side, "cash", "Supply crate   " + message, unit.pos)
+
+
 func update(sim) -> void:
 	if crates and sim.tick % 1200 == 0:
 		supply_drop(sim)
@@ -93,9 +121,7 @@ func update(sim) -> void:
 				continue
 			var unit: E = sim.entities.get(sim.traffic.get(p, 0))
 			if unit and unit.hp > 0 and not unit.aboard and unit.kind not in C.FLYERS:
-				var reward: int = drops[p]
-				sim.players[unit.side].cash += reward
-				sim.notice(unit.side, "cash", "Supply crate   +%d" % reward, unit.pos)
+				collect(sim, unit, drops[p])
 				drops.erase(p)
 	if victory == 0 or sim.players.size() > 2:
 		return

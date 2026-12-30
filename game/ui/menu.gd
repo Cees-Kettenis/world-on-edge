@@ -3,6 +3,7 @@ const Rules = preload("res://game/simulation/skirmish_rules.gd")
 const Balance = preload("res://game/simulation/balance.gd")
 const Video = preload("res://game/ui/video.gd")
 const Profile = preload("res://game/simulation/profile.gd")
+const Checkpoint = preload("res://game/simulation/checkpoint.gd")
 const Replay = preload("res://game/simulation/replay.gd")
 const Bindings = preload("res://game/ui/bindings.gd")
 const Bot = Balance.Match.Bot
@@ -10,6 +11,7 @@ signal navigate(page: String)
 signal simulate
 var warning := ""
 var replay_available := false
+var home_items := []
 var ability_key := Bindings.new().name_for(KEY_A)
 var show_rules := false
 const CHART = preload("res://assets/chart.png")
@@ -39,6 +41,14 @@ func _ready() -> void:
 	if page == "home":
 		show_panorama()
 	replay_available = FileAccess.file_exists(Replay.FILE)
+	if FileAccess.file_exists(Checkpoint.SKIRMISH):
+		home_items.append(["continue", "Resume skirmish"])
+	if FileAccess.file_exists(Checkpoint.CAMPAIGN):
+		home_items.append(["continue_mission", "Resume mission"])
+	home_items.append_array([
+		["setup", "Skirmish"], ["campaign", "Campaign"], ["lan", "Multiplayer"],
+		["replay", "Last replay"], ["settings", "Settings"], ["exit", "Quit"]
+	])
 	options.personality = clampi(options.get("personality", 0), 0, Bot.PERSONALITIES.size() - 1)
 	mixer.score("cold_iron")
 	if intro > 0:
@@ -123,23 +133,27 @@ func draw_home() -> void:
 	draw_line(Vector2(101, 373), Vector2(450, 373), Color(copper, .55), 2., true)
 	for x in [101, 450]:
 		draw_circle(Vector2(x, 373), 3., copper, true, -1, true)
-	for i in 6:
-		var code: String = ["setup", "campaign", "lan", "replay", "settings", "exit"][i]
-		var title: String = ["Skirmish", "Campaign", "Multiplayer", "Last replay", "Settings", "Quit"][i]
-		var r := Rect2(100, 407 + i * 67, 350, 55)
-		var enabled := i != 3 or replay_available
+	var pitch := mini(67, 426 / home_items.size())
+	var replay_hover := false
+	for i in home_items.size():
+		var code: String = home_items[i][0]
+		var title: String = home_items[i][1]
+		var r := Rect2(100, 407 + i * pitch, 350, mini(55, pitch - 5))
+		var enabled := code != "replay" or replay_available
+		if code == "replay":
+			replay_hover = r.has_point(pointer)
 		var hot := enabled and r.has_point(pointer)
 		if hot or i == 0:
 			surface(r, copper.lightened(.1 if hot else 0.) if i == 0 else Color("324559bc"), 5)
-			label("›", 410, r.position.y + 38, 34, INK if i == 0 else TEXT, true)
+			label("›", 410, r.get_center().y + 11, 34, INK if i == 0 else TEXT, true)
 		label(
-			title, 121, r.position.y + 37, 29, INK if i == 0 else (TEXT if enabled else Color("707e8d")), true
+			title, 121, r.get_center().y + 10, 29, INK if i == 0 else (TEXT if enabled else Color("707e8d")), true
 		)
 		if enabled:
 			region(r, code)
 	if warning:
 		label(warning, 100, 855, 20, GOLD)
-	elif not replay_available and Rect2(100, 608, 350, 55).has_point(pointer):
+	elif not replay_available and replay_hover:
 		label("Finish a skirmish to unlock replays", 100, 855, 20, DIM)
 
 
@@ -524,6 +538,8 @@ func _input(event: InputEvent) -> void:
 			code = "home"
 		if event.keycode == KEY_ENTER:
 			code = "play" if page == "setup" else "setup"
+			if page == "home":
+				code = home_items[0][0]
 	elif (
 		event is InputEventMouseButton
 		and event.pressed
@@ -566,7 +582,7 @@ func _input(event: InputEvent) -> void:
 		queue_redraw()
 		return
 	match code:
-		"campaign", "lan", "replay", "controls", "profiles":
+		"campaign", "lan", "replay", "controls", "profiles", "continue", "continue_mission":
 			navigate.emit(code)
 		"tools", "balance":
 			if not R.valid(rows, options.map):

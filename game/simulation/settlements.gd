@@ -12,7 +12,9 @@ static func action(u: E, t: E, sim = null) -> String:
 		return "restore" if u.kind == "engineer" and not t.site and t.hp < t.max_hp else ""
 	if u.kind == "engineer":
 		if t.kind == "depot":
-			return "bridge" if t.side == -1 else ""
+			if t.side == -1:
+				return "bridge"
+			return "demolish" if u.side != t.side else ""
 		if t.site and t.side != u.side:
 			return "capture"
 		if t.garrison and t.side in [-1, u.side] and t.hp < t.max_hp:
@@ -54,6 +56,20 @@ static func enter(sim, u: E, t: E) -> void:
 			t.hp = t.max_hp
 			t.repairing = false
 			sim.notice(u.side, "restored", C.NAMES[t.kind] + " repaired", t.pos)
+		"demolish":
+			u.timer += 1
+			if u.timer == 1:
+				sim.notice(t.side, "lost", "Bridge under sabotage", t.pos)
+			if u.timer < 80:
+				return
+			var depot := t.bounds.position
+			sim.field.demolish(depot)
+			for unit: E in sim.entities.values():
+				if unit.mobile and not unit.aboard and unit.altitude == 0 and unit.cell() in sim.field.crossings[depot]:
+					unit.hp = 0
+			sim.notice(t.side, "lost", "Bridge destroyed", t.pos)
+			sim.notice(u.side, "capture", "Bridge destroyed", t.pos)
+			t.side = -1
 		"bridge":
 			sim.field.rebuild(t.bounds.position)
 			t.side = u.side
@@ -78,6 +94,8 @@ static func update(sim, u: E, all: Array) -> void:
 	if u.garrison:
 		for id in u.passengers:
 			var occupant: E = sim.entities[id]
+			if occupant.kind == "warden" and sim.tick % 20 == 0:
+				u.hp = minf(u.max_hp, u.hp + 5.)
 			occupant.cooldown = maxi(0, occupant.cooldown - 1)
 			if not occupant.cooldown:
 				sim.fire(occupant, all)

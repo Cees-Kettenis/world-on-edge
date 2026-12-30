@@ -137,10 +137,35 @@ const MAPS := [
 		"earth": 0xd2e0ea,
 		"summary": "Research outposts along the ice shelf."
 	},
+	{
+		"name": "Salt Crown",
+		"size": 240,
+		"seats": 6,
+		"region": 1,
+		"earth": 0xd4ac72,
+		"summary": "A ring of dry ridges surrounds a flooded salt mine."
+	},
+	{
+		"name": "Tidal Lock",
+		"size": 336,
+		"seats": 8,
+		"region": 0,
+		"earth": 0x789466,
+		"summary": "Twin tidal channels cut the floodplain into four sectors."
+	},
 ]
 const DIFFICULTY := ["Relaxed", "Standard", "Hard"]
 const TABS := ["Q Base", "W Sites", "E Units", "R Mech", "Y Air"]
 const NATIONAL_UNIT := ["ranger", "sentinel", "spotter", "mammoth", "outrider", "warden", "vaquero"]
+const STRIKES := [
+	["Sun lance", 5, "Orbital strike. Heavy damage at the centre."],
+	["Blackout", 7, "EMP stops vehicle and defence weapons for 15 seconds."],
+	["Night flight", 5, "Stealth bombers target buildings."],
+	["Red dawn", 6, "A blast hits every enemy ground target in range."],
+	["Fire rain", 8, "Rocket barrage against massed troops and vehicles."],
+	["Tunnel raid", 4, "Three infantry and a breaker emerge near the target."],
+	["Uprising", 4, "Two guards and two pathfinders join the fight."]
+]
 const NATIONAL_BUILDING := ["hangar", "foundry", "relay", "smelter", "academy", "reserve", "market"]
 const PASSIVE := [
 	"Aircraft fly 10% faster",
@@ -291,13 +316,13 @@ const REQUIRE := {
 	"carrier": ["factory", "ops"]
 }
 const TIPS := {
-	"ranger": "Fast infantry for flanking and scouting",
-	"sentinel": "Durable vehicle with an advantage against armour",
-	"spotter": "Sees 22 cells and supports troops from afar",
-	"mammoth": "Slow heavy vehicle that excels against structures",
-	"outrider": "Low-cost scout that excels against infantry",
-	"warden": "Tough infantry with bonus damage in garrisons",
-	"vaquero": "Fast vehicle with bonus damage against scouts",
+	"ranger": "Recovers 20 health per kill outside buildings",
+	"sentinel": "Anti-armour. Self-repairs after 8 seconds without damage",
+	"spotter": "Marks mobile targets for 20% extra follow-up damage",
+	"mammoth": "Siege shells damage nearby enemies",
+	"outrider": "Fires two quick shots before reloading",
+	"warden": "Repairs its garrison and fires harder inside",
+	"vaquero": "Steals up to 40 credits of ore per miner hit",
 	"breaker": "Counters armour but vulnerable to infantry",
 	"hangar": "25% faster aircraft production  /  20 power",
 	"foundry": "20% faster vehicle production  /  25 power",

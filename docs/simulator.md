@@ -46,6 +46,8 @@ Under **Troops**, choose one unit type and 1–12 units per side. Use the displa
 
 The flat test field excludes bases and outside reinforcements. Each encounter repeats with starting positions reversed. Both sides can fire simultaneously. In JSON and CSV, the legacy `first` field identifies the team on the left. The results show survivors, duration and forced evacuation. The test stops after 90 simulated seconds. These controlled fights measure those specific groups, without support from the rest of a base.
 
+In a siege trial, an attacker can hit the edge of a building while standing outside the defenders' range. After 45 seconds, if Wardens repair the building to full health between shots, the simulator orders the attacker to close the gap. This order only applies in the simulator.
+
 **Mixed forces** compares six mobile formations. Blue can also choose an outpost, bunker or defence line. Each formation costs 1,800 credits under the standard rules. The screen reports actual prices under the active profile. Each pairing runs at starting distances of 12, 16 and 22 cells with both orientations. Counts show surviving mobile units and remaining defences. These fixtures use the same country for both armies, so country-specific bonuses from other nations are absent.
 
 ## Run the same tests from the terminal

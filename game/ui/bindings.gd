@@ -22,7 +22,7 @@ const ACTIONS := {
 	KEY_F: "Follow"
 }
 var keys := {}
-var classic := false
+var classic := true
 var edge := true
 var pan_speed := 100
 var acceleration := 100
@@ -34,7 +34,7 @@ func _init() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) != OK:
 		return
-	classic = bool(cfg.get_value("controls", "classic", false))
+	classic = bool(cfg.get_value("controls", "classic", true))
 	edge = bool(cfg.get_value("controls", "edge", true))
 	for field in ["pan_speed", "acceleration", "zoom_speed"]:
 		set(field, clampi(int(cfg.get_value("camera", field, 100)), 25, 200))
@@ -48,7 +48,7 @@ func _init() -> void:
 
 
 func reset() -> void:
-	classic = false
+	classic = true
 	edge = true
 	pan_speed = 100
 	acceleration = 100

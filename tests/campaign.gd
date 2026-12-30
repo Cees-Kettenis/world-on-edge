@@ -104,6 +104,21 @@ func hold() -> void:
 	check(op.waves == 3, "Water district pressure")
 
 
+func cut_line() -> void:
+	start(5)
+	interact("engineer", "depot")
+	advance(1150)
+	check(op.sites.depot.side == -1, "Sabotage the shortcut")
+	var squad := []
+	for unit in sim.entities.values():
+		if unit.side == 0 and unit.mobile and unit.kind != "engineer":
+			squad.append(unit.id)
+	sim.send_group(squad, op.sites.airport.cell(), "advance")
+	interact("engineer", "airport")
+	advance(4000)
+	check(sim.winner == 0, "Defend the airport")
+
+
 func losses() -> void:
 	start(3)
 	interact("engineer", "pump")
@@ -149,6 +164,7 @@ func _initialize() -> void:
 	rescue("depot")
 	rescue("airport")
 	hold()
+	cut_line()
 	losses()
 	progress()
 	print("Campaign checks failed: ", failures)

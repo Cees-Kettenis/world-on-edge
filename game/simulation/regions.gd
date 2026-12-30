@@ -17,6 +17,17 @@ static func landform(id: int, x: float, y: float) -> int:
 	var ridge := absf(y - .5 + .068 * sin(x * 18.))
 	var coast := absf(x - .5) + absf(y - .5)
 	match id:
+		12:
+			var radius := Vector2(x - .5, y - .5).length()
+			if radius < .115:
+				return 2
+			if absf(radius - .27) < .035 and minf(absf(x - .5), absf(y - .5)) > .055:
+				return 1
+		13:
+			if minf(river, ridge) < .036 and coast > .095:
+				return 2
+			if absf(coast - .24) < .02:
+				return 1
 		5:
 			if river < .023 and absf(y - .5) > .07:
 				return 2
@@ -81,6 +92,28 @@ static func generate(field, count: int) -> void:
 		clear(field, area)
 		field.landmarks[home + Vector2i(0, 16 * sign_y)] = "ore"
 		field.landmarks[home + Vector2i(-3, -11 * sign_y)] = "pump"
+	if field.amphibious("carrier"):
+		for mirror in [false, true]:
+			var row := roundi(n * (.22 if field.index == 9 else .34))
+			for x in range(15, n - 15):
+				var slip := Vector2i(x, row)
+				var yard := slip - Vector2i(4, 1)
+				var shore := slip - Vector2i.RIGHT
+				var area := Rect2i(yard - Vector2i(3, 3), Vector2i(7, 8))
+				if mirror:
+					slip = field.mirror(slip)
+					shore = field.mirror(shore)
+					yard = field.mirror(yard) - Vector2i.ONE
+					area.position = Vector2i.ONE * n - area.end
+				if field.at(slip) != 2 or field.at(shore) == 2:
+					continue
+				if reserved.any(func(rect): return rect.intersects(area)):
+					continue
+				clear(field, area)
+				reserved.append(area.grow(2))
+				field.landmarks[yard] = "workshop"
+				field.shipyards[yard] = slip
+				break
 	var kinds := ["warehouse", "hall", "inn", "hospital", "airport", "substation", "workshop", "rich"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = field.index * 8789

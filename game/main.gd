@@ -3,6 +3,7 @@ const Mixer = preload("res://game/audio/mixer.gd")
 const Menu = preload("res://game/ui/menu.gd")
 const Simulator = preload("res://game/ui/simulator.gd")
 const Battle = preload("res://game/ui/skirmish.gd")
+const Checkpoint = preload("res://game/simulation/checkpoint.gd")
 const Replay = preload("res://game/simulation/replay.gd")
 const Profile = preload("res://game/simulation/profile.gd")
 const Video = preload("res://game/ui/video.gd")
@@ -52,14 +53,30 @@ func _connected(settings: Dictionary) -> void:
 
 func switch(page: String, online: Dictionary = {}) -> void:
 	var first := not screen
+	# Restart a restored match with its saved setup, keeping menu preferences intact.
+	var restart := page == "play" and current == "continue"
+	var settings: Dictionary = screen.options if restart else options
 	if screen:
 		remove_child(screen)
 		screen.queue_free()
 	if current in ["lan", "online"] and page != "online":
 		session.close()
-	var settings := options
 	var playback: Replay
-	if page in ["lan", "campaign"] or page.begins_with("mission_"):
+	var save: Checkpoint
+	if page in ["continue", "continue_mission"]:
+		save = Checkpoint.new()
+		var path := Checkpoint.CAMPAIGN if page == "continue_mission" else Checkpoint.SKIRMISH
+		if not save.read(path):
+			page = "home"
+			warning = "Unable to resume. The save is damaged or from a different version."
+			save = null
+		else:
+			settings = save.settings
+			if save.sim.rules is Checkpoint.Objectives:
+				page = "mission_%d" % save.sim.rules.index
+			else:
+				page = "continue"
+	elif page in ["lan", "campaign"] or page.begins_with("mission_"):
 		Profile.reset()
 	elif page == "replay":
 		playback = Replay.new()
@@ -69,20 +86,25 @@ func switch(page: String, online: Dictionary = {}) -> void:
 		else:
 			settings = playback.settings
 	elif (
-		page != "online"
-		and (current in ["campaign", "replay", "lan", "online"] or current.begins_with("mission_"))
+		page != "online" and not restart
+		and (current in ["campaign", "replay", "continue", "lan", "online"] or current.begins_with("mission_"))
 	):
 		warning = Profile.load_local()
-	current = page
-	if page == "play":
+	current = "continue" if restart else page
+	if page == "play" and not restart:
 		var prefs := ConfigFile.new()
 		for key in options:
 			prefs.set_value("setup", key, options[key])
 		prefs.save("user://setup.cfg")
-	if page in ["play", "replay", "online"]:
+	if page in ["play", "continue", "replay", "online"]:
 		var battle := Battle.new()
-		if page == "play":
+		if page == "continue":
+			battle.checkpoint = save
 			battle.recording = Replay.new()
+		elif page == "play":
+			battle.recording = Replay.new()
+			settings = settings.duplicate(true)
+			settings.seed = randi()
 		elif page == "replay":
 			battle.replay = playback
 		else:
@@ -92,6 +114,7 @@ func switch(page: String, online: Dictionary = {}) -> void:
 	elif page.begins_with("mission_"):
 		var mission := preload("res://game/campaign/battle.gd").new()
 		mission.mission_index = int(page.get_slice("_", 1))
+		mission.checkpoint = save
 		screen = mission
 	elif page in PAGES:
 		screen = PAGES[page].new()

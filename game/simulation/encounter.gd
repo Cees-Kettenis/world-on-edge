@@ -89,9 +89,23 @@ static func _advance(sim: Match) -> void:
 			if d < distance:
 				distance = d
 				nearest = target
-		if nearest and u.action == "idle":
+		if not nearest:
+			continue
+		if (
+			sim.tick >= LIMIT / 2
+			and nearest.garrison
+			and nearest.hp == nearest.max_hp
+			and nearest.last_hit >= 0
+			and u.action == "advance"
+			and u.fired >= 0
+			and u.pos.distance_to(nearest.pos) > C.GARRISON_RANGE
+		):
+			# Give the original assault half the trial before closing the gap
+			# against a shelter that has repaired all the damage.
+			sim.order(u, "move", nearest.cell())
+		elif u.action == "idle":
 			sim.order(u, "advance", nearest.cell())
-		elif nearest and u.destination != nearest.cell():
+		elif u.destination != nearest.cell():
 			sim.travel(u, nearest.cell())
 
 

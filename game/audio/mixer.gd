@@ -42,6 +42,9 @@ var effects: Array[AudioStreamPlayer] = []
 var shots: Array[AudioStreamPlayer] = []
 var next_shot := 0
 var combat_time := 0.0
+var pressure := 0.
+var next_report := 0
+var far_buses: Array[StringName] = []
 var volumes := {"Music": .54, "Radio": .84, "Effects": .57}
 var clips := {}
 var pending := ""
@@ -90,10 +93,20 @@ func _ready() -> void:
 			effect.pan = i * .23
 			AudioServer.add_bus_effect(index, effect)
 			pan_buses.append(bus)
+		for direction in [-1, 0, 1]:
+			var index := AudioServer.bus_count
+			var bus := StringName("Distance_%s_%d" % [get_instance_id(), direction])
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(index, bus)
+			AudioServer.set_bus_send(index, pan_buses[3 + direction * 3])
+			var filter := AudioEffectLowPassFilter.new()
+			filter.cutoff_hz = 1150.
+			AudioServer.add_bus_effect(index, filter)
+			far_buses.append(bus)
 
 
 func _exit_tree() -> void:
-	for bus in pan_buses:
+	for bus in far_buses + pan_buses:
 		var index := AudioServer.get_bus_index(bus)
 		if index > 0:
 			AudioServer.remove_bus(index)
@@ -179,6 +192,8 @@ func score(key: String) -> void:
 	intensity = 0.
 	duck = 0.
 	combat_time = 0.
+	pressure = 0.
+	next_report = 0
 	aircraft_present = false
 	if key == "cold_iron":
 		announcer = ""
@@ -238,7 +253,22 @@ func observe(sim) -> void:
 	if track != "pressure":
 		return
 	var aircraft := false
+	var report := ""
+	var medic := false
+	var wounded := false
 	for u in sim.entities.values():
+		if u.side == 0 and not u.aboard and u.hp > 0.:
+			if u.kind == "medic":
+				medic = true
+			if u.kind == "scout" and sim.tick - u.fired < 5:
+				report = "contact"
+			if sim.tick - u.last_hit < 6:
+				if u.armour and u.hp < u.max_hp * .42:
+					report = "hull"
+				elif u.infantry:
+					wounded = true
+					if report.is_empty():
+						report = "incoming"
 		if u.side == 0 and u.last_hit >= 0 and sim.tick - u.last_hit < 6:
 			tension = 12.
 		elif sim.hostile(0, u.side) and u.kind in C.PLANES and u.altitude > 0.2 and sim.visible(0, u.cell()):
@@ -246,6 +276,11 @@ func observe(sim) -> void:
 	if aircraft and not aircraft_present:
 		say("air_contact", 3)
 	aircraft_present = aircraft
+	if report and sim.tick >= next_report and not radio.playing and not pending:
+		if wounded and medic and report == "incoming":
+			report = "wounded"
+		say("units/report_" + report, 1)
+		next_report = sim.tick + 18 * 20
 
 
 func _process(delta: float) -> void:
@@ -253,7 +288,11 @@ func _process(delta: float) -> void:
 	tension = maxf(0., tension - delta)
 	# Both versions keep the rhythm section. Bring in the busier parts
 	# quickly and let them recede more gradually between waves.
-	intensity = move_toward(intensity, 1. if tension > 0 else 0., delta * (.75 if tension > 0 else .22))
+	pressure = maxf(0., pressure - delta * .11)
+	# Short exchanges bring up the rhythm. Overlapping volleys keep the full
+	# arrangement audible for longer, with a gentle tail after the last shot.
+	var mix := 1. if tension >= 9. else maxf(pressure, smoothstep(0., 9., tension))
+	intensity = move_toward(intensity, mix, delta * (.75 + .75 * pressure if mix > intensity else .22))
 	var target := -3.0 if combat_time > 0 else 0.0
 	if radio.playing:
 		target = -9.0
@@ -285,6 +324,13 @@ func field_bus(point: Vector2, area: Rect2) -> StringName:
 	return pan_buses[roundi(x * 6.)]
 
 
+func distant(point: Vector2, area: Rect2, distance: float) -> void:
+	if not far_buses or distance > 36. or volumes.Effects <= 0:
+		return
+	var direction := clampi(roundi((point.x - area.get_center().x) * 3. / area.size.x), -1, 1)
+	sound("heavy", -17. - distance * .43, far_buses[direction + 1])
+
+
 func spatial(key: String, point: Vector2, area: Rect2, level: float) -> void:
 	if not area.has_point(point):
 		return
@@ -299,6 +345,7 @@ func sound(key: String, level := -9.0, bus: StringName = &"Master") -> void:
 			level -= 5.
 	if key.begins_with("fire/"):
 		tension = 12.
+		pressure = minf(1., pressure + .08)
 	if DisplayServer.get_name() == "headless" or volumes.Effects <= 0:
 		return
 	if key.begins_with("fire/"):

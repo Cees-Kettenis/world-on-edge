@@ -1,4 +1,5 @@
 extends Node3D
+const UnitBatches = preload("res://game/world/unit_batches.gd")
 const C = preload("res://game/catalog.gd")
 const E = preload("res://game/simulation/entity.gd")
 const Match = preload("res://game/simulation/match.gd")
@@ -6,6 +7,7 @@ const Field = preload("res://game/simulation/field.gd")
 const Art = preload("res://game/world/art.gd")
 const Landscape = preload("res://game/world/landscape.gd")
 const GROUND = preload("res://game/world/ground.gdshader")
+const MIRRORED := Basis(Vector3.BACK, Vector3.UP, Vector3.RIGHT)
 var quality := {"effects": 1, "shadows": 1, "vegetation": 1, "animation": 1}
 var art := Art.new()
 var life := preload("res://game/world/life.gd").new()
@@ -13,17 +15,29 @@ var atmosphere := preload("res://game/world/atmosphere.gd").new()
 var works := preload("res://game/world/works.gd").new()
 var details := preload("res://game/world/details.gd").new()
 var rubble := []
+var damage := preload("res://game/world/damage.gd").new()
 var wind_materials := {}
 var earth_material := ShaderMaterial.new()
 var steam_material := ShaderMaterial.new()
 var sim: Match
+var cinematic := false
 var camera := Camera3D.new()
 var focus: Vector2
 var zoom := .82
 var target_zoom := .82
 var anchor := Vector2.ZERO
 var views := {}
+var troops := UnitBatches.new()
 var on_screen: Array[E] = []
+var effect_sources: Array[E] = []
+var labels: Array[E] = []
+var individual: Array[E] = []
+var snapshot_focus := Vector2.INF
+var snapshot_zoom := 0.
+var snapshot_serial := -1
+var snapshot_count := -1
+var ground_to_screen := Transform2D.IDENTITY
+var height_axis := Vector2.ZERO
 var detail := 1
 var unit_circle := PackedVector2Array()
 
@@ -40,6 +54,7 @@ var pads := {}
 var lanes: Node3D
 var roads_revision := -1
 var shortcuts := {}
+var span_nodes := {}
 
 
 func setup(match_state: Match) -> void:
@@ -82,7 +97,9 @@ func setup(match_state: Match) -> void:
 	make_map()
 	life.setup(self)
 	atmosphere.setup(self, quality.effects, C.MAPS[sim.field.index].region)
+	troops.setup(self)
 	add_child(effects)
+	damage.setup(self)
 	sim.hit.connect(effects.shot)
 	sync(1)
 
@@ -92,13 +109,19 @@ func orient() -> void:
 	# Keep border cells in reach without letting the camera drift past the playable land.
 	var inset := Vector2.ONE * camera.size * .24
 	focus = focus.clamp(inset, Vector2.ONE * (sim.field.size - 1) - inset)
-	var center := Vector3(focus.x, 0, focus.y) + Vector3(1, 0, -1).normalized() * (camera.size * 132 / 900)
+	var center := Vector3(focus.x, 0, focus.y) + Vector3(1, 0, -1).normalized() * (camera.size * (0. if cinematic else 132.) / 900)
 	camera.position = center + Vector3(60, 59.41, 60)
 	camera.look_at(center)
+	# The orthographic projection is affine. Sample long axes to minimise rounding error.
+	var origin := camera.unproject_position(Vector3.ZERO)
+	var right := camera.unproject_position(Vector3.RIGHT * 256.)
+	var back := camera.unproject_position(Vector3.BACK * 256.)
+	height_axis = (camera.unproject_position(Vector3.UP * 256.) - origin) / 256.
+	ground_to_screen = Transform2D((right - origin) / 256., (back - origin) / 256., origin)
 
 
 func project(p: Vector2, height := 0.0) -> Vector2:
-	return camera.unproject_position(Vector3(p.x, height, p.y))
+	return ground_to_screen * p + height_axis * height
 
 
 func ground_ring(origin: Vector2, radius: float) -> PackedVector2Array:
@@ -190,8 +213,10 @@ func decorate(kind: String, p: Vector2, size: Vector3, variation := 0.0) -> void
 
 
 func make_map() -> void:
-	var index: int = C.MAPS[sim.field.index].region
-	var size := sim.field.size
+	# Rebuilt spans are removable scenery. Always start them over water.
+	var field := sim.field if not sim.field.open_spans else Field.new(sim.field.index, sim.seats.size())
+	var index: int = C.MAPS[field.index].region
+	var size := field.size
 	var mat := earth_material
 	mat.shader = GROUND
 	mat.set_shader_parameter("clouds", [0., .64, 1.][quality.shadows])
@@ -200,7 +225,7 @@ func make_map() -> void:
 	var tex := ground_noise
 	tex.noise = noise
 	tex.seamless = true
-	var data := sim.field.terrain.duplicate()
+	var data := field.terrain.duplicate()
 	for i in data.size():
 		data[i] *= 85
 	mat.set_shader_parameter("noise_map", tex)
@@ -209,12 +234,12 @@ func make_map() -> void:
 		"terrain",
 		ImageTexture.create_from_image(Image.create_from_data(size, size, false, Image.FORMAT_R8, data))
 	)
-	mat.set_shader_parameter("earth", Color.hex((C.MAPS[sim.field.index].earth << 8) | 255))
+	mat.set_shader_parameter("earth", Color.hex((C.MAPS[field.index].earth << 8) | 255))
 	mat.set_shader_parameter("region", index)
-	mat.set_shader_parameter("regional", sim.field.index >= 5)
-	mat.set_shader_parameter("rail_line", float(sim.field.tracks))
-	mat.set_shader_parameter("districts", Landscape.populate(self, sim.field, index))
-	shortcuts = sim.field.crossings.duplicate(true)
+	mat.set_shader_parameter("regional", field.index >= 5)
+	mat.set_shader_parameter("rail_line", float(field.tracks))
+	mat.set_shader_parameter("districts", Landscape.populate(self, field, index))
+	shortcuts = field.crossings.duplicate(true)
 	make_plane(mat, size + 172, -.025)
 	fog = ImageTexture.create_from_image(
 		Image.create_from_data(size, size, false, Image.FORMAT_R8, sim.vision[0])
@@ -240,9 +265,9 @@ void fragment(){
 		for y in range(-5, size + 5):
 			var pos := Vector2(x, y)
 			var cell := Vector2i(x, y)
-			match sim.field.at(cell):
+			match field.at(cell):
 				Field.RIDGE:
-					if not sim.field.bounds.has_point(cell) and rng.randf() > .035:
+					if not field.bounds.has_point(cell) and rng.randf() > .035:
 						continue
 					decorate(
 						"ridge" if index != 2 else "rock",
@@ -257,12 +282,12 @@ void fragment(){
 							Vector3.ONE * rng.randf_range(.8, 1.8)
 						)
 				Field.BRIDGE:
-					if sim.field.index >= 5:
+					if field.index >= 5:
 						continue  # Road and rail causeways are continuous on regional maps.
 					decorate("plank", pos, Vector3.ONE)
 					if (
-						sim.field.at(cell + Vector2i.UP) == Field.WATER
-						or sim.field.at(cell + Vector2i.DOWN) == Field.WATER
+						field.at(cell + Vector2i.UP) == Field.WATER
+						or field.at(cell + Vector2i.DOWN) == Field.WATER
 					):
 						decorate("rail", pos, Vector3.ONE)
 				Field.LAND:
@@ -286,7 +311,7 @@ void fragment(){
 							rng.randf() * 6
 						)
 					if (
-						sim.field.index == 0
+						field.index == 0
 						and x in [42, 57]
 						and y % 4 == 0
 						and abs(y - 50) > 7
@@ -298,7 +323,7 @@ void fragment(){
 		var center := Vector2(rng.randf_range(1, size - 1), rng.randf_range(1, size - 1))
 		for j in 10:
 			var at := center + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(.06, 2.7)
-			if sim.field.at(Vector2i(at.round())) == Field.LAND:
+			if field.at(Vector2i(at.round())) == Field.LAND:
 				var stone := j % 5 == 0
 				var radius := rng.randf_range(.06, .34)
 				decorate(
@@ -314,7 +339,7 @@ void fragment(){
 	flush_batches()
 
 
-func flush_batches() -> void:
+func flush_batches(parent: Node = self) -> void:
 	for key: String in batches:
 		var batch := MultiMeshInstance3D.new()
 		var mm := MultiMesh.new()
@@ -348,7 +373,7 @@ func flush_batches() -> void:
 					ground_cover[cell] = []
 				ground_cover[cell].append([mm, i, pose])
 		batch.multimesh = mm
-		add_child(batch)
+		parent.add_child(batch)
 	batches.clear()
 
 
@@ -364,7 +389,7 @@ func make_plane(mat: Material, size: float, height: float) -> void:
 	add_child(ground_mesh)
 
 
-func decal(key: String, size: Vector2) -> MeshInstance3D:
+func pad(key: String) -> PlaneMesh:
 	if not pads.has(key):
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("res://game/world/footing.gdshader")
@@ -374,8 +399,12 @@ func decal(key: String, size: Vector2) -> MeshInstance3D:
 		plane.size = Vector2.ONE
 		plane.material = mat
 		pads[key] = plane
+	return pads[key]
+
+
+func decal(key: String, size: Vector2) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
-	node.mesh = pads[key]
+	node.mesh = pad(key)
 	node.scale = Vector3(size.x, 1, size.y)
 	node.position.y = .013
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -460,7 +489,7 @@ func exhaust(node: Node3D, u: E) -> void:
 	node.add_child(puff)
 
 
-func create_view(u: E) -> Node3D:
+func create_view(u: E) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	if u.deposit:
 		var deposit := MultiMeshInstance3D.new()
@@ -483,10 +512,7 @@ func create_view(u: E) -> Node3D:
 	if u.mobile or u.deposit:
 		var span: float = 3.64 if u.deposit else art.UNITS[C.archetype(u.kind)][4] * 1.14
 		var shade := decal("unit", Vector2.ONE * span)
-		if u.kind in C.FLYERS:
-			shade.name = "Shadow"
-			shade.top_level = true
-		shade.visible = quality.shadows > 0 or u.kind in C.FLYERS
+		shade.visible = quality.shadows > 0
 		node.add_child(shade)
 	else:
 		node.set_meta("footprint", u.bounds)
@@ -531,6 +557,11 @@ func motion(u: E, alpha: float) -> Vector2:
 
 
 func update_crossings() -> void:
+	for depot in span_nodes.keys():
+		if sim.field.crossings.has(depot):
+			span_nodes[depot].queue_free()
+			span_nodes.erase(depot)
+			shortcuts[depot] = sim.field.crossings[depot]
 	for depot in shortcuts.keys():
 		if sim.field.crossings.has(depot):
 			continue
@@ -542,7 +573,10 @@ func update_crossings() -> void:
 			):
 				decorate("rail", cell, Vector3.ONE)
 		shortcuts.erase(depot)
-		flush_batches()
+		var span := Node3D.new()
+		add_child(span)
+		span_nodes[depot] = span
+		flush_batches(span)
 
 
 func rebuilt(footprint: Rect2i) -> bool:
@@ -571,9 +605,15 @@ func leave_rubble(view: Node3D) -> void:
 		rubble.pop_front().queue_free()
 
 
-func sync(alpha: float) -> void:
+func invalidate_units() -> void:
+	snapshot_serial = -1
+
+
+# Direct syncs also support setup, replay seeks and same-tick command changes.
+# The frame loop can reuse a padded visibility set while the camera pans.
+func sync(alpha: float, reuse := false) -> void:
 	detail = 0 if zoom < .72 else (2 if zoom >= 1.35 else 1)
-	on_screen.clear()
+	var animated: bool = detail > 0 and quality.animation > 0
 	var time := (sim.tick + alpha) / Match.HZ
 	earth_material.set_shader_parameter("clock", time)
 	steam_material.set_shader_parameter("clock", time)
@@ -582,6 +622,11 @@ func sync(alpha: float) -> void:
 	for leaves: ShaderMaterial in wind_materials.values():
 		leaves.set_shader_parameter("clock", time)
 	var stepped := last_tick != sim.tick
+	var refresh := (
+		not reuse or stepped or sim.serial != snapshot_serial or sim.entities.size() != snapshot_count
+		or focus.distance_squared_to(snapshot_focus) > 4. or zoom < snapshot_zoom * .95
+		or roads_revision != sim.field.revision
+	)
 	if roads_revision != sim.field.revision:
 		roads_revision = sim.field.revision
 		update_crossings()
@@ -590,48 +635,86 @@ func sync(alpha: float) -> void:
 	for id in effects.pending_impacts.keys():
 		if sim.tick + alpha >= effects.pending_impacts[id] or sim.winner != -1:
 			effects.pending_impacts.erase(id)
-			if not views.has(id):
-				continue
-			leave_rubble(views[id])
+			if views.has(id):
+				leave_rubble(views[id])
+				damage.collapse(views[id], sim.tick + alpha)
+				views.erase(id)
+	if stepped:
+		if (sim.tick + 4) / 5 != (last_tick + 4) / 5 or last_tick < 0:
+			update_fog()
+		last_tick = sim.tick
+	if refresh:
+		refresh_units()
+	troops.advance(sim.tick, alpha, animated)
+	for u in individual:
+		update_view(u, views[u.id], alpha, time, animated)
+	if stepped:
+		atmosphere.sample(self, time)
+	damage.update(self, sim.tick + alpha)
+	effects.update(sim.tick + alpha)
+
+
+func refresh_units() -> void:
+	snapshot_focus = focus
+	snapshot_zoom = zoom
+	snapshot_serial = sim.serial
+	snapshot_count = sim.entities.size()
+	on_screen.clear()
+	labels.clear()
+	individual.clear()
+	effect_sources.clear()
+	var width := 54. / zoom + 6.
+	var depth := 41. / zoom + 10.
+	for id in views.keys():
+		if not sim.entities.has(id) and not effects.pending_impacts.has(id):
 			views[id].queue_free()
 			views.erase(id)
-	if last_tick != sim.tick:
-		for id in views.keys():
-			if not sim.entities.has(id) and not effects.pending_impacts.has(id):
-				views[id].queue_free()
-				views.erase(id)
-		if (sim.tick + 4) / 5 != (last_tick + 4) / 5 or last_tick < 0:
-			var n := sim.field.size
-			fog.update(Image.create_from_data(n, n, false, Image.FORMAT_R8, sim.vision[0]))
-			explored.update(Image.create_from_data(n, n, false, Image.FORMAT_R8, sim.known[0]))
-		last_tick = sim.tick
 	for u: E in sim.entities.values():
 		var offset := u.pos - focus
 		var nearby := (
-			absf(offset.x - offset.y) < 54. / zoom + 6.
-			and absf(offset.x + offset.y) < 41. / zoom + 10. + 2. * u.altitude
+			absf(offset.x - offset.y) < width
+			and absf(offset.x + offset.y) < depth + 2. * u.altitude
 		)
 		var show_unit := nearby and can_see(u)
-		if not show_unit and not views.has(u.id):
-			continue
-		var view: Node3D = views[u.id] if views.has(u.id) else create_view(u)
-		if view.visible != show_unit:
-			view.visible = show_unit
-		if not show_unit:
-			continue
+		if u.mobile and u.kind != "carrier":
+			if not show_unit:
+				continue
+			troops.submit(self, u)
+		else:
+			var view: MeshInstance3D = views.get(u.id)
+			if not view:
+				if not show_unit:
+					continue
+				view = create_view(u)
+			if view.visible != show_unit:
+				view.visible = show_unit
+			if not show_unit:
+				continue
+			individual.append(u)
+			if u.mobile:
+				troops.carriers.append(u)
+			elif view.get_meta("owner") != u.side:
+				view.mesh = model(u)
+				view.set_meta("owner", u.side)
+			if not u.mobile and not u.deposit and sim.visible(0, u.cell()):
+				var stage := 2 if u.hp <= u.max_hp * .33 else (1 if u.hp <= u.max_hp * .66 else 0)
+				if view.get_meta("damage", 0) != stage:
+					view.set_instance_shader_parameter("damage", stage * .5)
+					view.set_meta("damage", stage)
 		on_screen.append(u)
-		if not u.mobile and view.get_meta("owner") != u.side:
-			views[u.id].mesh = model(u)
-			view.set_meta("owner", u.side)
-		if not u.mobile and not u.deposit and sim.visible(0, u.cell()):
-			var stage := 2 if u.hp <= u.max_hp * .33 else (1 if u.hp <= u.max_hp * .66 else 0)
-			if view.get_meta("damage", 0) != stage:
-				view.set_instance_shader_parameter("damage", stage * .5)
-				view.set_meta("damage", stage)
-		var p := motion(u, alpha)
-		var height := lerpf(u.previous_altitude, u.altitude, alpha)
-		view.position = Vector3(p.x, height, p.y)
-		if not u.mobile and view.has_meta("drive"):
+		if not u.mobile or u.drop_tick >= 0 or (not u.infantry and u.hp < u.max_hp * .5):
+			effect_sources.append(u)
+		if (not u.mobile or (u.rank and u.side == 0 and u.promoted_tick >= 0
+				and sim.tick - u.promoted_tick < 30) or u.action in ["capture", "takeover", "demolish"]):
+			labels.append(u)
+	troops.upload(sim.tick, effects.pending_impacts)
+
+
+# Structures and amphibious transports still have individual scene nodes.
+func update_view(u: E, view: MeshInstance3D, alpha: float, time: float, animated: bool) -> void:
+	if not u.mobile:
+		view.position = Vector3(u.pos.x, u.altitude, u.pos.y)
+		if view.has_meta("drive"):
 			works.turn(view, sim.tick - u.placed_tick if u.placed_tick >= 0 else 99., time + u.id, zoom)
 		if u.kind in ["skywatch", "thermal", "exchange"]:
 			var grid := sim.players[u.side]
@@ -639,82 +722,35 @@ func sync(alpha: float) -> void:
 			view.set_instance_shader_parameter(
 				"activity", fposmod((sim.tick + alpha) * .014, 1.) if active else -1.
 			)
-		if u.drop_tick >= 0:
-			view.position.y += maxf(0., 1. - (sim.tick + alpha - u.drop_tick) / 24.) * 4.
-		if u.mobile:
-			if not detail and not stepped and u.previous == u.pos and u.altitude == 0.:
-				continue
-			var heading := lerp_angle(u.previous_heading, u.heading, alpha)
-			if u.kind in C.FLYERS:
-				var shade := view.get_node("Shadow") as Node3D
-				shade.global_position = Vector3(p.x - height * .19, .012, p.y + height * .13)
-			if u.kind in C.PLANES:
-				var parked := lerpf(1.52 / art.UNITS[C.archetype(u.kind)][4], 1., smoothstep(.0, 2.4, height))
-				view.scale = Vector3(parked, 1, parked)
-				view.get_node("Shadow").scale = Vector3.ONE * art.UNITS[C.archetype(u.kind)][4] * parked
-				var pitch := clampf((u.altitude - u.previous_altitude) * 1.5, -.24, .24)
-				var bank := lerpf(u.previous_bank, u.bank, alpha)
-				view.rotation = Vector3(pitch, -PI * .5 - heading, -bank)
-			else:
-				# Each painted tank frame includes the turret. Follow travel while
-				# moving and the interpolated aim when engaging from a standstill.
-				if (
-					u.previous == u.pos
-					and C.archetype(u.kind) == "armour"
-					and (u.target != 0 or sim.tick - u.fired <= 42)
-				):
-					heading = lerp_angle(u.last_aim, u.aim, alpha)
-				var facing := posmod(roundi(heading * 4 / PI) + 1, 8)
-				var step := -1
-				if C.is_infantry(u.kind) and u.previous.distance_squared_to(u.pos) > .0001:
-					step = floori((u.stride - p.distance_to(u.pos) + u.id * .13) * 6.0) % 6
-				if detail and quality.animation > 0:
-					if step >= 0:
-						# Transfer weight between planted feet, in phase with the stride clip.
-						var phase := (u.stride - p.distance_to(u.pos) + u.id * .13) * TAU
-						view.position.y += .022 * (1. - cos(phase * 2.))
-						var lean := .025 * sin(phase)
-						view.position += Vector3(-sin(heading), 0., cos(heading)) * lean
-					elif u.kind in C.VEHICLES and u.pos != u.previous:
-						view.position.y += .018 * (.5 + .5 * sin((u.stride - p.distance_to(u.pos)) * 6.4))
-					elif C.is_infantry(u.kind):
-						view.position.y += .007 * (.5 + .5 * sin((sim.tick + alpha) * .165 + u.id))
-					if sim.tick - u.last_hit < 4 and C.is_infantry(u.kind):
-						var recoil := .055 * sin(clampf((sim.tick + alpha - u.last_hit) / 4., 0., 1.) * PI)
-						view.position -= Vector3(cos(heading), 0., sin(heading)) * recoil
-				var pose := facing * 10 + step
-				if view.get_meta("pose", -20) != pose:
-					views[u.id].mesh = art.moving(
-						u.kind, sim.seats[u.side].color, facing, step, uses_western_art(u.side)
-					)
-					view.set_meta("pose", pose)
-					view.transform.basis = (
-						Basis(Vector3(0, 0, 1), Vector3.UP, Vector3(1, 0, 0))
-						if facing in [3, 4, 5]
-						else Basis.IDENTITY
-					)
-				if detail and C.is_infantry(u.kind) and quality.animation:
-					var phase := time * (2.55 + u.id % 5 * .17) + u.id * 1.73
-					var crouch := 1. - smoothstep(8., 37., float(sim.tick - u.last_hit)) if step < 0 else 0.
-					var shift := .041 * sin(phase * .44) if step < 0 else .034 * cos(u.stride * TAU)
-					var basis := (
-						Basis(Vector3(0, 0, 1), Vector3.UP, Vector3(1, 0, 0))
-						if facing in [3, 4, 5]
-						else Basis.IDENTITY
-					)
-					view.transform.basis = basis.rotated(Vector3(1, 0, 1).normalized(), shift).scaled(
-						Vector3(1, 1. - .24 * crouch + .015 * sin(phase), 1)
-					)
-					if sim.tick - u.fired < 5:
-						var kick := (
-							Vector2.from_angle(u.heading) * .076 * sin((sim.tick + alpha - u.fired) * PI / 5.)
-						)
-						view.position -= Vector3(kick.x, 0, kick.y)
 		if u.deposit:
 			view.scale = Vector3.ONE * (.4 if not u.cargo else 1.0)
-	if stepped:
-		atmosphere.sample(self, time)
-	effects.update(sim.tick + alpha)
+		return
+	var p := motion(u, alpha)
+	var height := lerpf(u.previous_altitude, u.altitude, alpha)
+	var origin := Vector3(p.x, height, p.y)
+	var heading := lerp_angle(u.previous_heading, u.heading, alpha)
+	if u.kind == "carrier" and sim.field.amphibious(u.kind) and sim.field.at(u.cell()) == Field.WATER:
+		view.mesh = life.miniature("gunboat")
+		view.rotation.y = PI * .5 - heading
+		origin.y += .035 * sin(time * 2. + u.id)
+		view.position = origin
+		view.set_meta("pose", -20)
+		return
+	if animated and u.vehicle and u.pos != u.previous:
+		var stride := u.stride - p.distance_to(u.pos)
+		origin.y += .018 * (.5 + .5 * sin(stride * 6.4))
+	var facing := posmod(roundi(heading * 4 / PI) + 1, 8)
+	if view.get_meta("pose", -20) != facing:
+		view.mesh = art.moving(u.kind, sim.seats[u.side].color, facing, -1, uses_western_art(u.side))
+		view.set_meta("pose", facing)
+	var basis := MIRRORED if facing >= 3 and facing <= 5 else Basis.IDENTITY
+	view.transform = Transform3D(basis, origin)
+
+
+func update_fog() -> void:
+	var n := sim.field.size
+	fog.update(Image.create_from_data(n, n, false, Image.FORMAT_R8, sim.vision[0]))
+	explored.update(Image.create_from_data(n, n, false, Image.FORMAT_R8, sim.known[0]))
 
 
 func can_see(u: E) -> bool:

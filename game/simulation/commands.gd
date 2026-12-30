@@ -3,6 +3,7 @@ extends RefCounted
 ## The caller supplies the player, never the payload.
 const C = preload("res://game/catalog.gd")
 const E = preload("res://game/simulation/entity.gd")
+const GROUP_LIMIT := 1024
 const Flight = preload("res://game/simulation/flight.gd")
 
 
@@ -30,6 +31,8 @@ static func apply(sim, side: int, command: Dictionary) -> bool:
 			return sim.deploy(side)
 		"repack":
 			return sim.repack(side) != null
+		"strike":
+			return command.get("point") is Vector2i and sim.launch_strike(side, command.point)
 		"ability":
 			return sim.ability(side)
 		"job":
@@ -105,7 +108,7 @@ static func group(sim, side: int, command: Dictionary) -> bool:
 	if not command.get("ids") is Array or not command.get("action") is String:
 		return false
 	var ids: Array = command.ids
-	if not ids or ids.size() > 512:
+	if not ids or ids.size() > GROUP_LIMIT:
 		return false
 	var valid := {}
 	for id in ids:

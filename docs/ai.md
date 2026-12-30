@@ -27,3 +27,15 @@ A defender can react to a visible intruder near its base immediately. Engineers 
 ## Verification
 
 Run `godot --headless --script tests/personalities.gd` for all 21 difficulty and personality combinations, visibility checks and a simulated Industrial versus Territorial opening. Run `godot --headless --script tests/balance.gd` for mirrored openings and simulator controls.
+
+## Attack choices
+
+The first attack keeps the published start time and varies its size within the difficulty cap. Later attacks can take a side route, split the army, send up to three vehicles after a spotted miner, dispatch up to five fighters against exposed infrastructure or send jets alone. Every third follow-up regroups for a direct attack. Raids, infrastructure attacks and solo sorties shorten the next interval by a third. All intervals vary by up to a sixth.
+
+Scouts must see a miner or facility before the AI chooses it for a raid. National strikes require live vision. Each live skirmish gets a seed. Replays and the simulator reuse their seed for repeatable decisions.
+
+When splitting a force, the commander sends two groups toward separate approaches if both are reachable. Each group shares a pace, forms ranks and queues its advance from the flank. During a raid the second vehicle can wait between a visible miner and its refinery to intercept a return trip.
+
+After the opening wave, units with at most 28% health can withdraw within 12 seconds of a hit. Vehicles head for a friendly workshop and troops seek a hospital. Without a suitable facility they regroup near home. A threat to the base overrides withdrawal. Run `bash tools/test.sh large_battle operations` to check these orders and the combat simulation.
+
+Under Buildings or Elimination rules, once the game reveals survivors after the loss of command, the attacker concentrates on factories, barracks, airfields and refineries before chasing scattered units. Follow-up assaults are at most 24 game seconds apart while there are forces available and no immediate threat at home.

@@ -463,6 +463,18 @@ func check_towns():
 			)
 			for cell in crossing:
 				check(m.field.at(cell) == m.Field.BRIDGE and m.field.is_clear(cell), "Open crossing")
+			var tank := m.add("armour", 0, crossing[0])
+			var saboteur := m.add("engineer", 1, depot.bounds.position - Vector2i.ONE)
+			m.send_group([saboteur.id], depot.cell(), "move", depot, false, 1)
+			for tick in 79:
+				m.step()
+			check(depot.side == 0, "Sabotage needs four seconds")
+			m.step()
+			check(depot.side == -1 and tank.hp <= 0 and not m.field.is_clear(crossing[0]), "Span destroyed")
+			builder = m.add("engineer", 0, depot.bounds.position - Vector2i.ONE)
+			m.send_group([builder.id], depot.cell(), "move", depot)
+			m.step()
+			check(m.field.is_clear(crossing[0]), "Rebuild after sabotage")
 	var sim := Match.new(0, 0, 3, -1)
 	var inn := sim.find(-1, "inn")
 	var squad := []

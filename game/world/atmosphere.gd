@@ -78,30 +78,28 @@ func sample(world, time: float) -> void:
 		return
 	var current := {}
 	var radius2: float = pow(world.camera.size * 1.44, 2)
-	for unit: E in world.sim.entities.values():
+	for unit: E in world.on_screen:
 		if (
-			unit.kind not in C.VEHICLES
+			not unit.vehicle
 			or unit.pos.distance_squared_to(world.focus) > radius2
-			or not world.can_see(unit)
 		):
 			continue
 		var p := unit.pos - Vector2.from_angle(unit.heading) * .25
 		var from: Vector2 = previous.get(unit.id, p)
 		var delta := p - from
-		var length := delta.length()
-		if length < .3:
+		var distance2 := delta.length_squared()
+		if distance2 < .09:
 			current[unit.id] = from
 			continue
 		current[unit.id] = p
-		if length > 1.5 or unit.pos == unit.previous:
+		if distance2 > 2.25 or unit.pos == unit.previous:
 			continue
-		var centre := (p + from) * .5
+		# Keep the rear anchor and displacement. The vertex shader orients
+		# both treads and scales the segment without a per-track CPU basis.
 		var width := .73 if C.archetype(unit.kind) == "scout" else 1.05
-		var forward := Vector3(delta.x, 0., delta.y).normalized()
-		var basis := Basis(Vector3.UP.cross(forward) * width, Vector3.UP, forward * (length + .02))
-		tracks.set_instance_transform(cursor, Transform3D(basis, Vector3(centre.x, .016, centre.y)))
+		tracks.set_instance_transform(cursor, Transform3D(Basis.IDENTITY, Vector3(from.x, width, from.y)))
 		last_mark = time
-		tracks.set_instance_custom_data(cursor, Color(last_mark, unit.stride * 8., 0., 0.))
+		tracks.set_instance_custom_data(cursor, Color(delta.x, delta.y, time, unit.stride * 8.))
 		cursor = (cursor + 1) % tracks.instance_count
 		if tracks.visible_instance_count < tracks.instance_count:
 			tracks.visible_instance_count += 1

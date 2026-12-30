@@ -202,9 +202,20 @@ LINES["am_eric"].update(mine2="Time to fill the hopper.", mine3="Back to the dig
 LINES["bm_lewis"]["loaded2"] = "Doors shut. Good to go."
 LINES["am_liam"]["air_loaded2"] = "Cabin secure."
 reports = re.findall(r'"report":\s*"([^"]+)"', Path("game/campaign/story.gd").read_text())
-assert len(reports) == 5
-for i, role in enumerate(("bf_emma", "bf_emma", "bf_emma", "af_jessica", "af_bella")):
+assert len(reports) == 6
+for i, role in enumerate(("bf_emma", "bf_emma", "bf_emma", "af_jessica", "af_bella", "af_bella")):
     LINES.setdefault(role, {})[f"briefing_{i}"] = reports[i]
+
+# Short field reports use the same crews as the corresponding orders.
+for role, event, takes in [
+    ("am_michael", "incoming", ["Incoming! Get down!", "Keep your heads down!"]),
+    ("am_fenrir", "hull", ["We've lost a track guard!", "Hull's taking a beating!"]),
+    ("am_puck", "contact", ["Contact on the road ahead!", "I've got movement up front."]),
+    ("bm_george", "span", ["Bridge is open. Come across.", "Deck's secure. Roll them through."]),
+    ("af_bella", "wounded", ["I've got wounded here!", "Stretcher team, over here!"]),
+]:
+    for i, take in enumerate(takes):
+        LINES.setdefault(role, {})["units/report_" + event + ("2" if i else "")] = take
 
 captions = {key: line for lines in LINES.values() for key, line in lines.items()}
 Path('assets/audio/captions.json').write_text(json.dumps(captions, indent=2)+'\n')

@@ -7,9 +7,12 @@ var PLAY := Rect2(0, 0, 1336, 900)
 const RADAR := Rect2(1354, 74, 228, 228)
 signal leave(where: String)
 const Commands = preload("res://game/simulation/commands.gd")
+const Checkpoint = preload("res://game/simulation/checkpoint.gd")
 const Replay = preload("res://game/simulation/replay.gd")
 var report := preload("res://game/ui/after_action.gd").new()
 var session: Node
+var checkpoint: Checkpoint
+var save_notice := ""
 var recording: Replay
 var replay: Replay
 const Video = preload("res://game/ui/video.gd")
@@ -20,10 +23,19 @@ var mismatch := false
 var saved := false
 var sim: Match
 var world := World.new()
+var planning := false
+var planned: Array[Dictionary] = []
+var cinematic := false
+var frozen := false
+var seeking: Match
+var seek_tick := 0
+var seek_point := Vector2.ZERO
+var prior_cursor := 0
 var movement := preload("res://game/audio/movement.gd").new()
 var base: Base
 var options: Dictionary
 var selected := []
+var drawn_selection := {}
 var groups := {}
 var bookmarks := {}
 var last_key := 0
@@ -55,7 +67,14 @@ var last_event := Vector2.ZERO
 var marker := Vector2.ZERO
 var marker_until := 0
 var speed := 1
-var radar := ImageTexture.new()
+var radar: Texture2D
+var marks := preload("res://game/ui/unit_marks.gd").new()
+var radar_map := preload("res://game/ui/radar_terrain.gd").new()
+var contact_dot := GradientTexture2D.new()
+var ground_dots := MultiMesh.new()
+var other_contacts: Array[E] = []
+var contact_tick := -1
+var contact_radar := false
 var last_map := -10
 var show_stats := false
 var hover_since := 0
@@ -69,6 +88,11 @@ var hud_sizes := {}
 func issue(command: Dictionary) -> bool:
 	if replay or finished:
 		return false
+	if planning:
+		if command.op not in ["group", "stance"] or not command.ids or planned.size() >= 128:
+			return false
+		planned.append(command.duplicate(true))
+		return true
 	if session and not session.hosting:
 		return session.submit(command)
 	if not Commands.apply(sim, 0, command):
@@ -87,7 +111,9 @@ func _ready() -> void:
 	selection_transform = Transform2D(0., Vector2.ONE * factor, 0., Vector2(0, 900 * (1. - factor)))
 	PLAY.size.x = 1600 - 264 * factor
 	world.quality = Video.quality.duplicate()
-	if session:
+	if checkpoint:
+		sim = checkpoint.sim
+	elif session:
 		sim = session.sim
 		session.received.connect(_received)
 		session.resolved.connect(_resolved)
@@ -96,12 +122,31 @@ func _ready() -> void:
 		sim = Match.new(options.map, options.player, options.enemy, options.level, options.swap, options)
 	if recording:
 		recording.begin(options)
+		sim.hit.connect(record_contact)
 	add_child(movement)
 	add_child(world)
 	report.hide()
 	add_child(report)
 	report.z_index = 100
 	world.setup(sim)
+	add_child(marks)
+	add_child(radar_map)
+	radar_map.setup(world, DIM)
+	radar = radar_map.get_texture()
+	# Reuse one white disc instead of triangulating a circle for every contact every frame.
+	var quad := QuadMesh.new()
+	quad.size = Vector2(5, 5)
+	ground_dots.mesh = quad
+	ground_dots.transform_format = MultiMesh.TRANSFORM_2D
+	ground_dots.use_colors = true
+	contact_dot.width = 32
+	contact_dot.height = 32
+	contact_dot.fill = GradientTexture2D.FILL_RADIAL
+	contact_dot.fill_from = Vector2(.5, .5)
+	contact_dot.fill_to = Vector2(1., .5)
+	contact_dot.gradient = Gradient.new()
+	contact_dot.gradient.offsets = PackedFloat32Array([.94, 1.])
+	contact_dot.gradient.colors = PackedColorArray([Color.WHITE, Color(Color.WHITE, 0.)])
 	base = sim.players[0]
 	var initial := sim.find(0, "mcv")
 	if initial:
@@ -110,9 +155,62 @@ func _ready() -> void:
 	sim.message.connect(on_notice)
 	world.effects.combat_sound.connect(on_combat_sound)
 	mixer.begin_match(sim)
-	if initial:
+	if checkpoint:
+		restore_view()
+		checkpoint = null
+	elif initial:
 		mixer.say("start", 3)
 	refresh_map()
+
+
+func save_match(exit_after: bool) -> void:
+	if session or replay or not paused or finished:
+		return
+	var path := Checkpoint.CAMPAIGN if options.get("campaign", false) else Checkpoint.SKIRMISH
+	var action := "save_exit" if exit_after else "save"
+	if FileAccess.file_exists(path) and confirm != action:
+		confirm = action
+		save_notice = "Replace the previous %s save?" % ("mission" if path == Checkpoint.CAMPAIGN else "skirmish")
+		return
+	confirm = ""
+	var camera := {
+		"focus": world.focus, "zoom": world.zoom, "selected": selected, "groups": groups,
+		"bookmarks": bookmarks, "tab": tab, "speed": speed, "last_event": last_event,
+		"income": income_samples, "frames": report.frames, "last_tick": report.last_tick,
+		"battles": recording.battles if recording else [], "elapsed": elapsed
+	}
+	var orders := recording.orders if recording else []
+	if not Checkpoint.write(path, sim, options, orders, camera):
+		save_notice = "Save failed. Your match is still open."
+	elif exit_after:
+		leave.emit("home")
+	else:
+		save_notice = "Saved at " + clock_text() + ". Resume from the main menu."
+
+
+func restore_view() -> void:
+	var state := checkpoint.view
+	if recording:
+		recording.orders = checkpoint.orders
+		recording.battles = state.get("battles", [])
+	selected = state.get("selected", [])
+	groups = state.get("groups", {})
+	bookmarks = state.get("bookmarks", {})
+	last_event = state.get("last_event", last_event)
+	income_samples = state.get("income", {})
+	report.sim = sim
+	report.frames = state.get("frames", [])
+	report.last_tick = state.get("last_tick", -10)
+	tab = clampi(state.get("tab", 0), 0, 4)
+	speed = clampi(state.get("speed", 1), 1, 3)
+	elapsed = clampf(state.get("elapsed", 0.), 0., .05)
+	world.zoom = clampf(state.get("zoom", .82), .5, 2.25)
+	world.target_zoom = world.zoom
+	center(state.get("focus", Vector2(base.home)))
+	world.sync(elapsed * Match.HZ)
+	update_selection()
+	paused = true
+	save_notice = "Match restored. Resume when ready."
 
 
 func _notification(what: int) -> void:
@@ -123,16 +221,26 @@ func _notification(what: int) -> void:
 
 
 func on_combat_sound(key: String, pos: Vector2, height: float, level: float) -> void:
-	if not PLAY.has_point(world.project(pos, height)):
+	var point := world.project(pos, height)
+	if not PLAY.has_point(point):
+		if key in ["heavy", "impact"] and sim.tick - last_sfx.get("distant", -20) >= 12:
+			var edge := point.clamp(PLAY.position, PLAY.end)
+			var distance := pos.distance_to(world.ground(edge))
+			if distance <= 36. and sim.visible(0, Vector2i(pos.round())):
+				mixer.distant(point, PLAY, distance)
+				last_sfx.distant = sim.tick
 		return
 	if sim.tick - last_sfx.get(key, -10) < 3:
 		return
 	last_sfx[key] = sim.tick
-	mixer.spatial(key, world.project(pos, height), PLAY, level)
+	mixer.spatial(key, point, PLAY, level)
 
 
 func on_notice(sound: String, caption: String, point: Vector2) -> void:
 	sound = mixer.notice_key(sound, caption, point, sim)
+	if sound == "bridge_open" and sim.tick >= mixer.next_report:
+		sound = "units/report_span"
+		mixer.next_report = sim.tick + 12 * Match.HZ
 	caption = caption.replace("[Space]", "[" + bindings.name_for(KEY_SPACE) + "]")
 	caption = caption.replace("Press A for ", "Press " + bindings.name_for(KEY_A) + " for ")
 	if point.x >= 0 and caption:
@@ -157,6 +265,8 @@ func flash(caption: String) -> void:
 
 
 func _received() -> void:
+	world.invalidate_units()
+	contact_tick = -1
 	elapsed = 0.
 	update_selection()
 
@@ -166,6 +276,8 @@ func _disconnected(reason: String) -> void:
 
 
 func _resolved(command: Dictionary, accepted: bool) -> void:
+	world.invalidate_units()
+	contact_tick = -1
 	if not accepted:
 		flash("Order unavailable")
 		return
@@ -188,7 +300,162 @@ func _resolved(command: Dictionary, accepted: bool) -> void:
 			mixer.say(("hold" if job and job.held else "cancel") if command.get("right", false) else "build")
 
 
+func begin_plan() -> void:
+	if session or replay or paused or finished or planning:
+		return
+	clear_drag()
+	cancel_route()
+	mode = ""
+	planning = true
+
+
+func finish_plan(execute: bool) -> void:
+	if not planning:
+		return
+	planning = false
+	clear_drag()
+	cancel_route()
+	var accepted := 0
+	if execute:
+		for order in planned:
+			if issue(order):
+				accepted += 1
+		flash("%d of %d orders issued" % [accepted, planned.size()])
+	else:
+		flash("Plan cancelled")
+	planned.clear()
+
+
+func draw_plan() -> void:
+	var tails := {}
+	for i in planned.size():
+		var order := planned[i]
+		var unit: E = sim.entities.get(order.ids[0])
+		if not unit:
+			continue
+		var start_at: Vector2 = tails.get(unit.id, unit.pos) if order.get("append", false) else unit.pos
+		var dest := Vector2(order.get("point", unit.cell()))
+		var a := world.project(start_at)
+		var b := world.project(dest)
+		var color := GOLD if order.action in ["advance", "suppress"] or order.get("target", 0) else GREEN
+		if a != b:
+			draw_dashed_line(a, b, color, 2., 7.)
+		draw_circle(b, 12., INK)
+		draw_arc(b, 12., 0, TAU, 24, color, 1.5, true)
+		label(str(i + 1), b.x - 15, b.y + 5, 16, color, true, 30, HORIZONTAL_ALIGNMENT_CENTER)
+		tails[unit.id] = dest
+
+
+func record_contact(_source: E, point: Vector2, _victim: E) -> void:
+	if sim.visible(0, Vector2i(point.round())):
+		recording.bookmark(sim.tick, point)
+
+
+func set_cinematic(enabled: bool) -> void:
+	cinematic = enabled
+	PLAY.size.x = 1600. if enabled else 1600. - 264. * sidebar.x.x
+	world.cinematic = enabled
+	world.orient()
+	marks.visible = not enabled
+	regions.clear()
+	clear_drag()
+
+
+func jump_battle(direction: int) -> void:
+	if not replay or seeking or paused or finished:
+		return
+	var marks_list := replay.battles
+	var index := 0 if direction > 0 else marks_list.size() - 1
+	while index >= 0 and index < marks_list.size():
+		var event: Array = marks_list[index]
+		var landing := maxi(0, event[0] - Match.HZ)
+		if (landing - sim.tick) * direction > 3:
+			seek_tick = landing
+			seek_point = event[1]
+			prior_cursor = replay.cursor
+			replay.cursor = 0
+			seeking = Match.new(options.map, options.player, options.enemy, options.level, options.swap, options)
+			clear_drag()
+			return
+		index += direction
+	set_cinematic(false)
+	flash("No further recorded battles")
+
+
+# Restore from the order log in short slices. The visible scene remains intact
+# until the new state is ready, so Escape can cancel without undoing any steps.
+func advance_seek() -> void:
+	var deadline := Time.get_ticks_usec() + 6500
+	while seeking.tick < seek_tick and Time.get_ticks_usec() < deadline:
+		if not replay.advance(seeking) or seeking.winner != -1:
+			replay.cursor = prior_cursor
+			seeking = null
+			set_cinematic(false)
+			flash("Unable to seek in this recording")
+			return
+	if seeking.tick != seek_tick:
+		return
+	sim = seeking
+	seeking = null
+	base = sim.players[0]
+	selection_reset()
+	var zoom := world.zoom
+	var quality := world.quality
+	radar_map.free()
+	world.free()
+	world = World.new()
+	world.cinematic = cinematic
+	world.quality = quality
+	world.zoom = zoom
+	world.target_zoom = zoom
+	add_child(world)
+	move_child(world, marks.get_index())
+	world.setup(sim)
+	center(seek_point)
+	world.sync(0.)
+	radar_map = preload("res://game/ui/radar_terrain.gd").new()
+	add_child(radar_map)
+	radar_map.setup(world, DIM)
+	radar = radar_map.get_texture()
+	world.effects.combat_sound.connect(on_combat_sound)
+	sim.message.connect(on_notice)
+	refresh_map()
+
+
+func selection_reset() -> void:
+	selected.clear()
+	groups.clear()
+	follow = false
+	hovering = null
+	contact_tick = -1
+	last_map = -10
+	elapsed = 0.
+	income_samples.clear()
+	income_second = -1
+	last_sfx.clear()
+	report.frames.clear()
+	report.last_tick = -10
+	report.sim = sim
+	report.chart = null
+	banner = ""
+	marker_until = 0
+	last_event = seek_point
+	movement.silence()
+
+
 func _process(delta: float) -> void:
+	if seeking:
+		advance_seek()
+		queue_redraw()
+		return
+	if not finished and (not paused or session) and (planning or frozen):
+		world.update_camera(delta)
+		move_camera(delta)
+		world.sync(clampf(elapsed * Match.HZ, 0., 1.), true)
+		hovering = at(pointer) if PLAY.has_point(pointer) else null
+		movement.silence()
+		queue_redraw()
+		return
 	if not finished and (not paused or session):
 		elapsed += minf(delta, .2) * speed
 		if not session or session.hosting:
@@ -206,12 +473,14 @@ func _process(delta: float) -> void:
 			report.observe(sim)
 		if sim.winner != -1 or mismatch:
 			finished = true
+			if cinematic:
+				set_cinematic(false)
 			paused = false
 			if not mismatch:
 				mixer.end_match(sim.winner)
 			if recording:
 				saved = recording.finish(sim)
-		world.sync(clampf(elapsed * 20, 0, 1))
+		world.sync(clampf(elapsed * 20, 0, 1), true)
 		world.update_camera(delta)
 		update_selection()
 		if not paused:
@@ -259,10 +528,13 @@ func move_camera(delta: float) -> void:
 
 
 func update_selection() -> void:
-	for id in selected.duplicate():
+	var keep := 0
+	for id in selected:
 		var u: E = sim.entities.get(id)
-		if not u or u.aboard or u.side != 0:
-			selected.erase(id)
+		if u and not u.aboard and u.side == 0:
+			selected[keep] = id
+			keep += 1
+	selected.resize(keep)
 	if routing and not selected:
 		cancel_route()
 
@@ -284,15 +556,26 @@ func center(p: Vector2) -> void:
 
 func at(p: Vector2) -> E:
 	var ground := world.ground(p)
+	var cell := Vector2i(ground.round())
+	var upper_cell := Vector2i(world.ground(p + Vector2(0, 22 * world.zoom)).round())
+	var alpha := clampf(elapsed * Match.HZ, 0., 1.)
+	var radius := maxf(16, world.zoom * 21)
 	var best := INF
 	var pick: E
+	# At minimum zoom the cursor radius covers less than three ground cells.
+	# Keep airborne and recently teleported units on the exact projection path.
 	for u: E in sim.entities.values():
+		if (
+			u.mobile and not u.flyer
+			and u.pos.distance_squared_to(ground) > 25.
+			and u.previous.distance_squared_to(ground) > 25.
+		):
+			continue
 		if not world.can_see(u):
 			continue
 		if u.garrison and sim.visible(0, u.cell()) and garrison_badge(u).has_point(p):
 			return u
 		if u.mobile:
-			var alpha := clampf(elapsed * Match.HZ, 0., 1.)
 			var d := (
 				world
 				. project(
@@ -301,17 +584,14 @@ func at(p: Vector2) -> E:
 				)
 				. distance_to(p)
 			)
-			if d < maxf(16, world.zoom * 21) and d < best:
+			if d < radius and d < best:
 				pick = u
 				best = d
 		elif best > 100:
 			if u.deposit:
 				if ground.distance_to(u.pos) < 1.8:
 					pick = u
-			elif (
-				u.bounds.has_point(Vector2i(ground.round()))
-				or u.bounds.has_point(Vector2i(world.ground(p + Vector2(0, 22 * world.zoom)).round()))
-			):
+			elif u.bounds.has_point(cell) or u.bounds.has_point(upper_cell):
 				pick = u
 	return pick
 
@@ -349,7 +629,7 @@ func plot(p: Vector2i) -> void:
 	if points.size() > E.MAX_QUEUED_ORDERS:
 		flash("Route full. Confirm with Enter or undo with Backspace.")
 		return
-	if not sim.field.is_clear(p) and first().kind not in C.FLYERS:
+	if not can_move(first(), p):
 		p = sim.field.near(p, {}, 2)
 		if p.x < 0:
 			mixer.say("blocked")
@@ -384,6 +664,11 @@ func draw_route() -> void:
 func _input(event: InputEvent) -> void:
 	if report.visible:
 		return
+	if seeking:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			replay.cursor = prior_cursor
+			seeking = null
+		return
 	if event is InputEventKey and not event.echo:
 		event = event.duplicate()
 		event.keycode = bindings.resolve(event.keycode)
@@ -393,6 +678,45 @@ func _input(event: InputEvent) -> void:
 				if routing and points and not paused and not finished:
 					commit_route()
 			return
+		if not paused and not finished:
+			if replay:
+				match event.keycode:
+					KEY_F8:
+						set_cinematic(not cinematic)
+						return
+					KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+						jump_battle(1 if event.keycode == KEY_BRACKETRIGHT else -1)
+						return
+					KEY_MINUS, KEY_EQUAL, KEY_PLUS:
+						speed = clampi(speed / 2 if event.keycode == KEY_MINUS else speed * 2, 1, 8)
+						return
+					KEY_PAUSE:
+						frozen = not frozen
+						return
+					KEY_ESCAPE:
+						if cinematic:
+							set_cinematic(false)
+							return
+			elif not session and not routing:
+				if event.keycode == KEY_TAB:
+					if planning:
+						finish_plan(true)
+					else:
+						begin_plan()
+					return
+				if planning:
+					match event.keycode:
+						KEY_ENTER, KEY_KP_ENTER:
+							finish_plan(true)
+							return
+						KEY_ESCAPE:
+							finish_plan(false)
+							return
+						KEY_BACKSPACE:
+							planned.pop_back()
+							return
+						KEY_D, KEY_A, KEY_L, KEY_K:
+							return
 		if not paused and not finished:
 			if event.keycode == KEY_Z and not replay:
 				if routing:
@@ -417,6 +741,7 @@ func _input(event: InputEvent) -> void:
 				clear_drag()
 				return
 			paused = not paused
+			save_notice = ""
 			confirm = ""
 			clear_drag()
 			return
@@ -447,6 +772,7 @@ func _input(event: InputEvent) -> void:
 				not paused
 				and not finished
 				and event.alt_pressed
+				and (not bindings.classic or code == "map" or not first() or not first().mobile)
 				and event.button_index == MOUSE_BUTTON_LEFT
 				and (code == "map" or (not code and PLAY.has_point(pointer)))
 			):
@@ -556,7 +882,7 @@ func draw_order_preview() -> void:
 			var task := Match.Settlements.action(unit, target, sim)
 			if task:
 				color = GREEN
-				cue = {"takeover": "Capture", "restore": "Repair", "bridge": "Rebuild"}.get(
+				cue = {"takeover": "Capture", "restore": "Repair", "bridge": "Rebuild", "demolish": "Demolish"}.get(
 					task, task.capitalize()
 				)
 				if (
@@ -568,7 +894,7 @@ func draw_order_preview() -> void:
 				):
 					cue = "Unavailable"
 					color = RED
-		elif unit.kind not in C.FLYERS and not sim.field.is_clear(Vector2i(world.ground(pointer).round())):
+		elif unit.kind not in C.FLYERS and not can_move(unit, Vector2i(world.ground(pointer).round())):
 			color = RED
 			cue = "Blocked"
 		elif Input.is_key_pressed(KEY_SHIFT):
@@ -679,9 +1005,28 @@ func map_cell(where: Vector2) -> Vector2i:
 
 
 func click_ui(code: String, mouse: int, shift := false) -> void:
+	if mouse == MOUSE_BUTTON_LEFT:
+		match code:
+			"plan":
+				begin_plan()
+				return
+			"execute", "cancel_plan":
+				finish_plan(code == "execute")
+				return
+			"prev_battle", "next_battle":
+				jump_battle(1 if code == "next_battle" else -1)
+				return
+			"freeze":
+				frozen = not frozen
+				return
+			"cinema":
+				set_cinematic(true)
+				return
+	if planning and (code in ["pause", "speed", "deploy", "repair", "sell", "clear_rally", "strike", "ability"] or code.begins_with("job:")):
+		return
 	if replay and not paused and not finished:
 		if (
-			code in ["repair", "sell", "deploy", "ability", "route", "clear_rally"]
+			code in ["repair", "sell", "deploy", "ability", "strike", "route", "clear_rally"]
 			or code.begins_with("job:")
 		):
 			return
@@ -743,6 +1088,12 @@ func click_ui(code: String, mouse: int, shift := false) -> void:
 				mode = "" if mode == code else code
 			"deploy":
 				deploy()
+			"strike":
+				cancel_route()
+				if base.strike_wait or not base.online(C.NATIONAL_BUILDING[base.nation]):
+					flash("Keep the national facility powered to charge")
+				else:
+					mode = "" if mode == "strike" else "strike"
 			"ability":
 				use_ability()
 			"speed":
@@ -750,8 +1101,12 @@ func click_ui(code: String, mouse: int, shift := false) -> void:
 					speed = (1 if speed >= 8 else speed * 2) if replay else (1 if speed == 3 else speed + 1)
 			"pause", "resume":
 				paused = not paused
+				save_notice = ""
 				confirm = ""
+			"save", "save_exit":
+				save_match(code == "save_exit")
 			"quit", "restart":
+				save_notice = ""
 				if confirm != code:
 					confirm = code
 				elif code == "quit":
@@ -879,6 +1234,17 @@ func send_order(point: Vector2i, action: String, target: E, append: bool, facing
 
 
 func field_click(event: InputEventMouseButton) -> void:
+	if mode == "strike":
+		var point := Vector2i(world.ground(pointer).round())
+		if not sim.visible(0, point):
+			flash("Choose a target in sight")
+			return
+		if issue({"op": "strike", "point": point}):
+			mode = ""
+		else:
+			mode = ""
+			flash("Strike unavailable. Check power and charge.")
+		return
 	var target := at(pointer)
 	if routing:
 		plot(Vector2i(world.ground(pointer).round()))
@@ -928,7 +1294,7 @@ func field_click(event: InputEventMouseButton) -> void:
 		select_matching(target.kind, event.shift_pressed)
 		reply("select")
 		return
-	if classic_order(target, event):
+	if not replay and classic_order(target, event):
 		give_order(event)
 		return
 	if not replay and not target and first() and first().kind in C.PRODUCERS and not event.shift_pressed:
@@ -948,6 +1314,10 @@ func field_click(event: InputEventMouseButton) -> void:
 		selected = [target.id]
 	if target.mobile and target.id in selected:
 		mixer.say(mixer.response(target.kind, "select"), 0)
+
+
+func can_move(unit: E, p: Vector2i) -> bool:
+	return unit.kind in C.FLYERS or sim.field.is_clear(p) or (sim.field.amphibious(unit.kind) and sim.field.at(p) == Match.Field.WATER)
 
 
 func give_order(event: InputEventMouseButton) -> void:
@@ -974,7 +1344,7 @@ func give_order(event: InputEventMouseButton) -> void:
 		return
 	if not first().mobile:
 		return
-	if action != "suppress" and not target and not sim.field.is_clear(p) and first().kind not in C.FLYERS:
+	if action != "suppress" and not target and not can_move(first(), p):
 		flash("Route blocked")
 		return
 	if target and target.garrison and not sim.hostile(0, target.side) and action == "move":
@@ -1002,27 +1372,7 @@ func give_order(event: InputEventMouseButton) -> void:
 
 func refresh_map() -> void:
 	last_map = sim.tick
-	var size := sim.field.size
-	# Precompute the three visibility shades once per terrain type.
-	var colors := PackedInt32Array()
-	for tint in [0., .42, .63]:
-		for paint: Color in [
-			Color.hex((C.MAPS[options.map].earth << 8) | 255), Color("3e4243"), Color("154567"), DIM
-		]:
-			colors.append(paint.darkened(tint).to_abgr32())
-	var pixels := PackedInt32Array()
-	pixels.resize(size * size)
-	var visible_cells: PackedByteArray = sim.vision[0]
-	var explored: PackedByteArray = sim.known[0]
-	var terrain := sim.field.terrain
-	for i in pixels.size():
-		var shade := 0 if visible_cells[i] else (4 if explored[i] else 8)
-		pixels[i] = colors[shade + terrain[i]]
-	var img := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, pixels.to_byte_array())
-	if radar.get_width():
-		radar.update(img)
-	else:
-		radar = ImageTexture.create_from_image(img)
+	radar_map.refresh(sim.field)
 
 
 func diamond(cell: Vector2i, color: Color) -> void:
@@ -1052,19 +1402,19 @@ func draw_rally(producer: E) -> void:
 	draw_polyline(cloth, INK, 1.8, true)
 
 
-func draw_rank(u: E, point: Vector2) -> void:
+func draw_rank(u: E, point: Vector2, promotions: Array[Rect2]) -> void:
 	var top := point - Vector2(0, 31 * world.zoom + 5 * u.rank + 4)
 	var color := GOLD if u.rank == C.RANKS.size() - 1 else TEXT
-	for i in u.rank:
-		var p := top + Vector2(0, i * 5)
-		var stripe := PackedVector2Array([p + Vector2(-6, 3), p, p + Vector2(6, 3)])
-		draw_polyline(stripe, INK, 5, true)
-		draw_polyline(stripe, color, 2.5, true)
 	var age := (sim.tick - u.promoted_tick) / float(Match.HZ)
 	if u.side == 0 and age < 1.5:
 		var fade := clampf((1.5 - age) * 2., 0., 1.)
 		var title := "%s  +%d%%" % [C.RANKS[u.rank].name, C.RANKS[u.rank].bonus]
 		var y := top.y - 13 - age * 18
+		var area := Rect2(top.x - 59, y - 20, 118, 28)
+		for other in promotions:
+			if area.intersects(other):
+				return
+		promotions.append(area)
 		box(top.x - 57, y - 18, 114, 24, Color(INK, .9 * fade))
 		label(title, top.x - 57, y, 17, Color(color, fade), true, 114, HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -1092,8 +1442,8 @@ func draw_defence_range(kind: String, origin: Vector2, enemy := false, valid := 
 	elif kind == "skyguard":
 		title = "Air"
 		color = Color("77cbff")
-		var demand: int = base.demand + (C.DEMAND[kind] if placing() else 0)
-		if not enemy and valid and demand > base.supply:
+		var spare := base.projected_power(kind) if placing() else base.supply - base.demand
+		if not enemy and valid and spare < 0:
 			warning = "   /   Low power"
 			color = GOLD
 	if enemy or not valid:
@@ -1140,7 +1490,60 @@ func garrison_badge(u: E) -> Rect2:
 	return Rect2(top - Vector2(40, 17), Vector2(80, 28))
 
 
+func strike_ring(point: Vector2, nation: int, color: Color, remaining: int) -> void:
+	var radius: float = C.STRIKES[nation][1]
+	var ring := world.ground_ring(point, radius)
+	var progress := clampf(-remaining / float(Match.HZ), 0., 1.)
+	draw_colored_polygon(ring, Color(color, .12 if remaining > 0 else .8 * (1. - progress)))
+	ring.append(ring[0])
+	draw_polyline(ring, color, 2., true)
+	var center := world.project(point)
+	if remaining > 0:
+		var title := "%s   %ds" % [C.STRIKES[nation][0], ceili(remaining / float(Match.HZ))]
+		label(title, center.x - 90, center.y - 20, 19, color, true, 180, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		var fade := 1. - progress
+		draw_polyline(world.ground_ring(point, maxf(.1, progress * radius)), Color(1, 1, 1, fade), 5.)
+		if not Video.quality.effects:
+			return
+		match nation:
+			C.Country.USA:
+				var sky := center - Vector2(80, 1200)
+				draw_line(sky, center, Color(.3, .85, 1., .5 * fade), 42. * fade + 1.)
+				draw_line(sky, center, Color(1, 1, 1, fade), 10. * fade + 1.)
+			C.Country.GERMANY:
+				for i in 10:
+					var bolt := PackedVector2Array([center])
+					for j in range(1, 7):
+						var angle := TAU * i / 10. + .14 * sin(i + j * 11. + sim.tick)
+						bolt.append(world.project(point + Vector2.from_angle(angle) * radius * j / 6.))
+					draw_polyline(bolt, Color(.45, .85, 1., fade), 2., true)
+			C.Country.NORTH_KOREA, C.Country.MEXICO:
+				for i in 12:
+					var dust := world.project(point + Vector2.from_angle(i * 2.4) * progress * radius)
+					draw_circle(dust, 16. * world.zoom, Color(.83, .69, .48, fade * .6))
+			_:
+				for i in 18:
+					var age := progress * 1.6 - i * .035
+					if age <= 0 or age >= 1:
+						continue
+					var offset := Vector2.from_angle(i * 2.4) * sqrt(i / 18.) * radius
+					var blast := world.project(point + offset, age * 1.5)
+					var size := (1. - age) * 36. * world.zoom
+					draw_circle(blast, size, Color(1., .32, .05, 1. - age))
+					draw_circle(blast, size * .62, Color(1., .93, .56, 1. - age))
+
+
 func draw_field() -> void:
+	if mode == "strike" and PLAY.has_point(pointer):
+		var aim := world.ground(pointer).round()
+		strike_ring(aim, base.nation, GOLD if sim.visible(0, Vector2i(aim)) else RED, 6 * Match.HZ)
+	for strike in sim.strikes:
+		var color := RED if sim.hostile(0, strike.side) else GOLD
+		strike_ring(strike.point, strike.nation, color, strike.impact - sim.tick)
+		if sim.tick >= strike.impact and last_sfx.get("strike", -1) < strike.impact:
+			last_sfx.strike = strike.impact
+			on_combat_sound("heavy", strike.point, 0., -5.)
 	var ping: Dictionary = sim.pings.get(sim.seats[0].team, {})
 	if ping and ping.until > sim.tick:
 		var spot := world.project(ping.point)
@@ -1156,18 +1559,22 @@ func draw_field() -> void:
 	var defence := range_target()
 	if defence:
 		draw_defence_range(defence.kind, defence.pos, sim.hostile(0, defence.side))
-	for u: E in world.on_screen:
-		var alpha := clampf(elapsed * Match.HZ, 0., 1.)
-		var point := world.project(
-			world.motion(u, alpha), lerpf(u.previous_altitude, u.altitude, alpha) + .03
-		)
-		if not PLAY.grow(120).has_point(point):
+	var bounds := PLAY.grow(120)
+	marks.sync(world, selected, hovering.id if hovering else -1)
+	var promotions: Array[Rect2] = []
+	var alpha := world.troops.timing.x
+	for u in world.labels:
+		var point := world.project(world.motion(u, alpha), lerpf(u.previous_altitude, u.altitude, alpha) + .03)
+		if not bounds.has_point(point):
 			continue
-		if u.rank > 0:
-			draw_rank(u, point)
-		var focus := u.id in selected
-		if u.mobile and not focus and u.side >= 0:
-			draw_line(point + Vector2(-4, 2), point + Vector2(4, 2), sim.tint(u.side), 2.5)
+		var focus := drawn_selection.has(u.id)
+		if u.mobile and u.side >= 0:
+			# Keep every chevron. Coalesce overlapping promotion captions.
+			if u.rank and u.side == 0 and u.promoted_tick >= 0 and sim.tick - u.promoted_tick < 30:
+				draw_rank(u, point, promotions)
+			if u.action in ["capture", "takeover", "demolish"] and (focus or u == hovering or u.hp < u.max_hp):
+				label(str(int(100 * u.timer / 80)) + "%", point.x - 17, point.y - 31 * world.zoom - 5, 18, GREEN, true)
+			continue
 		if focus or u == hovering:
 			var color := GREEN if focus else sim.tint(u.side)
 			if not u.mobile and not u.deposit:
@@ -1205,22 +1612,23 @@ func draw_field() -> void:
 				box(top.x - 34, top.y + 5, 68 * u.hp / u.max_hp, 2, owner)
 		elif u.site or (u.deposit and u == hovering):
 			var txt: String = C.NAMES[u.kind] if not u.deposit else str(u.cargo) + " credits"
+			if u.kind == "workshop" and sim.field.shipyards.has(u.bounds.position):
+				txt = "Shipyard"
 			surface(Rect2(point.x - 54, point.y - 60, 108, 24), Color(INK, .88), 10)
-			label(
+			short_label(
 				txt,
 				point.x - 54,
 				point.y - 42,
+				108,
 				17,
 				TEXT if u.side < 0 else (sim.tint(u.side)),
-				true,
-				108,
 				HORIZONTAL_ALIGNMENT_CENTER
 			)
 		elif not u.deposit and (focus or u == hovering or u.hp < u.max_hp):
 			var y := point.y - (31 if u.mobile else 51) * world.zoom
 			box(point.x - 23, y, 46, 6, INK)
 			box(point.x - 22, y + 1, 44 * u.hp / u.max_hp, 4, sim.tint(u.side))
-			if u.action in ["capture", "takeover"] or u.repairing:
+			if u.action in ["capture", "takeover", "demolish"] or u.repairing:
 				label(
 					"+" if u.repairing else str(int(100 * u.timer / 80)) + "%",
 					point.x - 17,
@@ -1265,8 +1673,13 @@ func draw_field() -> void:
 				+ bindings.order_label()
 				+ " with infantry, guards or pathfinders to enter"
 			)
+		elif hovering.kind == "workshop" and sim.field.shipyards.has(hovering.bounds.position):
+			tip = "Shipyard   /   Capture for an amphibious carrier every 90 seconds"
 		elif hovering.kind == "depot":
-			tip = "Bridge open" if hovering.side != -1 else "Send an engineer to open a new crossing"
+			if sim.hostile(0, hovering.side):
+				tip = "Engineer sabotage takes 4s. Ground units on the span will be lost."
+			else:
+				tip = "Bridge open" if hovering.side != -1 else "Send an engineer to open a new crossing"
 		elif first() and first().kind == "engineer" and hovering.site and hovering.side != 0:
 			tip = bindings.order_label() + " to capture    /    " + tip
 		elif hovering.kind == "pump" and hovering.side != 0:
@@ -1360,7 +1773,7 @@ func draw_groups() -> void:
 				continue
 			if not member:
 				member = unit
-			if not selected.has(id):
+			if not drawn_selection.has(id):
 				active = false
 			count += 1
 			health += unit.hp
@@ -1494,6 +1907,8 @@ func draw_unit_card(u: E, card: Rect2) -> void:
 	var sub: String = C.TIPS.get(u.kind, "")
 	if u.garrison:
 		sub = "%d / %d inside" % [u.passengers.size(), C.GARRISONS[u.kind]]
+	elif u.kind == "workshop" and sim.field.shipyards.has(u.bounds.position):
+		sub = "Carrier in %ds   /   Vehicle repairs" % (90 - (sim.tick - u.captured_tick) / Match.HZ % 90)
 	elif u.kind == "airport":
 		var left_ticks := (
 			Match.Settlements.AIRPORT_INTERVAL
@@ -1562,6 +1977,39 @@ func radar_point(p: Vector2) -> Vector2:
 	)
 
 
+# Radar contacts follow simulation positions. Reuse them across render frames
+# while the camera, selection and sweep keep updating independently.
+func refresh_contacts(active: bool) -> void:
+	contact_tick = sim.tick
+	contact_radar = active
+	other_contacts.clear()
+	var count := 0
+	var scale_factor := RADAR.size / sim.field.size
+	var origin := RADAR.position + scale_factor * .5
+	if sim.entities.size() > ground_dots.instance_count:
+		ground_dots.instance_count = nearest_po2(sim.entities.size())
+	var colors: Array[Color] = []
+	var hostile: Array[bool] = []
+	var revealed: Array[bool] = []
+	for side in sim.players.size():
+		colors.append(sim.tint(side))
+		hostile.append(sim.hostile(0, side))
+		revealed.append(sim.rules.reveal_survivors(sim.players[side]))
+	for u: E in sim.entities.values():
+		if u.aboard:
+			continue
+		if not u.mobile or u.flyer or u.side < 0:
+			other_contacts.append(u)
+			continue
+		if hostile[u.side] and not (active and world.can_see(u)):
+			if not revealed[u.side] or not sim.rules.is_objective(u):
+				continue
+		ground_dots.set_instance_transform_2d(count, Transform2D(0., origin + u.pos * scale_factor))
+		ground_dots.set_instance_color(count, colors[u.side])
+		count += 1
+	ground_dots.visible_instance_count = count
+
+
 func draw_radar() -> void:
 	var active := base.radar_online() or 0 in sim.eliminated
 	var endgame := false
@@ -1580,9 +2028,12 @@ func draw_radar() -> void:
 		for i in 10:
 			var y := RADAR.position.y + fposmod(scan - i * 2, RADAR.size.y)
 			box(RADAR.position.x, y, RADAR.size.x, 2, Color(GREEN, .19 - i * .018))
-	for u: E in sim.entities.values():
-		if u.aboard:
-			continue
+	# Keep objectives, structures and aircraft visible above ground formations.
+	if contact_tick != sim.tick or contact_radar != active:
+		refresh_contacts(active)
+	if ground_dots.visible_instance_count > 0:
+		draw_multimesh(ground_dots, contact_dot)
+	for u in other_contacts:
 		var contact := (
 			sim.hostile(0, u.side)
 			and sim.rules.reveal_survivors(sim.players[u.side])
@@ -1619,15 +2070,23 @@ func draw_radar() -> void:
 			draw_colored_polygon(
 				PackedVector2Array([pos + Vector2(0, -4), pos + Vector2(4, 3), pos + Vector2(-4, 3)]), color
 			)
-		elif u.mobile or u.deposit:
-			draw_circle(pos, 2.5 if u.mobile else 3.5, color)
+		elif u.deposit or u.mobile:
+			var radius := 3.5 if u.deposit else 2.5
+			draw_texture_rect(contact_dot, Rect2(pos - Vector2.ONE * radius, Vector2.ONE * radius * 2), false, color)
 		else:
 			draw_rect(Rect2(pos - Vector2.ONE * 3, Vector2.ONE * 6), color)
-		if u.id in selected:
-			draw_arc(pos, 5, 0, TAU, 16, TEXT, 1.1)
+	for id in selected:
+		var chosen: E = sim.entities.get(id)
+		if chosen and not chosen.aboard:
+			draw_arc(radar_point(chosen.pos), 5, 0, TAU, 16, TEXT, 1.1)
 	for cell in sim.rules.drops:
+		if not sim.visible(0, cell):
+			continue
 		var supply := radar_point(cell)
 		draw_rect(Rect2(supply - Vector2.ONE * 3, Vector2.ONE * 6), GOLD)
+	for strike in sim.strikes:
+		var tint := RED if sim.hostile(0, strike.side) else GOLD
+		draw_arc(radar_point(strike.point), 7 + sim.tick % 12, 0, TAU, 24, tint, 2.)
 	var corners := PackedVector2Array()
 	for p in [Vector2.ZERO, Vector2(1336, 0), Vector2(1336, 900), Vector2(0, 900), Vector2.ZERO]:
 		corners.append(radar_point(world.ground(p)))
@@ -1721,6 +2180,19 @@ func income_per_minute() -> int:
 	return maxi(0, total - int(income_samples[first_sample])) if second >= 60 else total
 
 
+func power_preview(kind: String) -> String:
+	var building := "refinery" if kind == "modular" else kind
+	if not C.DEMAND.has(building) and not Base.GENERATION.has(building):
+		return ""
+	var spare := base.projected_power(building)
+	if spare >= 0:
+		return "%d power spare" % spare
+	var warning := "%d power short" % -spare
+	if base.radar_online() or building in ["radar", "ops", "skywatch"]:
+		warning += "   /   Radar offline"
+	return warning
+
+
 func draw_sidebar() -> void:
 	var height := 900. / sidebar.y.y
 	box(1336, 0, 264, height, Color("0a1421f9"))
@@ -1804,6 +2276,24 @@ func draw_ability() -> void:
 	var status := ability_status()
 	var ready := status.is_empty()
 	var r := Rect2(1346, 312, 242, 52)
+	var facility: String = C.NATIONAL_BUILDING[base.nation]
+	if base.has(facility):
+		var power: Array = C.STRIKES[base.nation]
+		var charged := not base.strike_wait and base.online(facility)
+		var countdown := "Ready" if charged else "%ds" % ceili(base.strike_wait / float(Match.HZ))
+		if not base.online(facility):
+			countdown = "Low power"
+		var ability_rect := Rect2(1346, 312, 242, 25)
+		surface(ability_rect, PANEL, 5, GREEN if ready else LINE)
+		short_label(bindings.name_for(KEY_A) + "  " + nation[2], 1353, 330, 142, 16, TEXT)
+		short_label("Ready" if ready else status, 1498, 330, 85, 15, GREEN if ready else DIM)
+		region(ability_rect, "ability", nation[3] + "    " + status)
+		var strike_rect := Rect2(1346, 339, 242, 25)
+		surface(strike_rect, PANEL, 5, GOLD if charged else LINE)
+		short_label(power[0], 1353, 357, 142, 16, GOLD)
+		short_label(countdown, 1498, 357, 85, 15, GOLD if charged else DIM)
+		region(strike_rect, "strike", power[2] + "   Target visible ground. Six seconds to impact.")
+		return
 	var accent := GREEN if ready else DIM
 	surface(r, Color("143b3c") if ready else PANEL, 9, accent if r.has_point(pointer) or ready else LINE)
 	short_label(nation[2], 1358, 334, 176, 21, TEXT)
@@ -1909,6 +2399,13 @@ func draw_job(kind: String, index: int) -> void:
 	surface(r, panel.lightened(.08) if hover else panel, 8, edge)
 	var center_icon := Vector2(x + 34, y + 33)
 	var hint: String = C.TIPS.get(kind, "")
+	var preview := power_preview(kind)
+	if preview:
+		hint = "After placement   /   %s    •    " % preview + hint
+	if kind == C.NATIONAL_BUILDING[base.nation]:
+		hint += "   /   " + C.STRIKES[base.nation][0] + " after 180s"
+	if sim.field.amphibious(kind):
+		hint = "Crosses open water. Beach it to unload four troops."
 	if C.defence_radius(kind) > 0:
 		hint += "    •    Range %s" % String.num(C.defence_radius(kind), 1)
 	if active:
@@ -2035,26 +2532,21 @@ func draw_dialog() -> void:
 		button("home", "MENU", 810, 632, 250, 50)
 	else:
 		sliders(540, 348, 520)
-		label(
-			(
-				"The match continues while this menu is open"
-				if session
-				else (
-					"%s   Ability     /     %s   Deploy     /     %s   Stop     /     %s   Home"
-					% [
-						bindings.name_for(KEY_A),
-						bindings.name_for(KEY_D),
-						bindings.name_for(KEY_S),
-						bindings.name_for(KEY_H)
-					]
-				)
-			),
-			540,
-			522,
-			19,
-			DIM
-		)
-		button("resume", "RESUME", 540, 560, 520, 56, true)
+		var help := save_notice
+		if session:
+			help = "The match continues while this menu is open"
+		elif not help:
+			help = "%s   Ability     /     %s   Deploy     /     %s   Stop     /     %s   Home" % [
+				bindings.name_for(KEY_A), bindings.name_for(KEY_D),
+				bindings.name_for(KEY_S), bindings.name_for(KEY_H)
+			]
+		short_label(help, 540, 522, 520, 19, GOLD if save_notice else DIM)
+		if session or replay:
+			button("resume", "RESUME", 540, 560, 520, 56, true)
+		else:
+			button("resume", "RESUME", 540, 560, 161, 56, true)
+			button("save", "REPLACE" if confirm == "save" else "SAVE", 713, 560, 140, 56)
+			button("save_exit", "REPLACE & EXIT" if confirm == "save_exit" else "SAVE & EXIT", 865, 560, 195, 56)
 		if not session:
 			button("restart", "CONFIRM RESTART" if confirm == "restart" else "RESTART", 540, 632, 250, 50)
 		if 0 in sim.eliminated and not replay:
@@ -2069,15 +2561,51 @@ func clock_text() -> String:
 	return "%02d:%02d" % [sim.tick / 1200, (sim.tick / 20) % 60]
 
 
+func opening_hint() -> String:
+	if base.has("mcv"):
+		if not first() or first().kind != "mcv":
+			return "Select your construction vehicle to deploy"
+		return "Deploy your construction vehicle   [%s]" % bindings.name_for(KEY_D)
+	var powered := base.has("power") or base.has("thermal")
+	if powered and base.has("refinery") and base.has("barracks"):
+		return ""
+	var job := base.current(0)
+	if job:
+		# There is only one construction slot. Finish it before suggesting another building.
+		var action := "resume" if job.held else "place"
+		if job.held or job.progress == job.total:
+			return "Click %s in Base [%s] to %s it" % [C.NAMES[job.kind], bindings.name_for(KEY_Q), action]
+		return ""
+	if not powered:
+		return "Build and place a power plant   [%s]" % bindings.name_for(KEY_Q)
+	if not base.has("refinery"):
+		return "Build an ore refinery to start mining"
+	return "Build barracks to train troops"
+
+
 func _draw() -> void:
+	# Index the selection for building labels, orders and the sidebar.
+	drawn_selection.clear()
+	for id in selected:
+		drawn_selection[id] = true
 	regions.clear()
 	tip = ""
+	if seeking:
+		surface(Rect2(525, 410, 550, 62), INK, 12, LINE)
+		label("Seeking    %d%%     /     Esc to cancel" % (100 * seeking.tick / maxi(1, seek_tick)), 550, 450, 23, TEXT)
+		return
+	if cinematic and not paused and not finished:
+		return
 	draw_field()
+	if planning:
+		draw_plan()
 	draw_scaled(draw_sidebar, sidebar)
 	surface(Rect2(20, 20, 251, 43), Color(INK, .93), 14, LINE, true)
 	draw_circle(Vector2(39, 41), 4, GREEN)
 	short_label(C.MAPS[options.map].name.to_upper(), 53, 49, 145, 21, TEXT)
 	label(clock_text(), 205, 48, 20, DIM)
+	if not session and not replay and not planning and not finished and not paused:
+		button("plan", "Tab   Plan", 1195, 23, 117, 36, false, "Freeze the battle and queue squad orders")
 	if show_stats:
 		box(20, 72, 316, 38, INK)
 		label(
@@ -2088,11 +2616,18 @@ func _draw() -> void:
 			GREEN
 		)
 	var info := ""
-	if replay:
-		info = (
-			"REPLAY    /    %d:%02d total    /    %dx"
-			% [replay.final_tick / 1200, replay.final_tick / 20 % 60, speed]
-		)
+	if planning:
+		surface(Rect2(338, 20, 849, 46), INK, 12, LINE)
+		label("PLAN   /   %d orders     Backspace to undo" % planned.size(), 357, 50, 20, GOLD, true)
+		button("cancel_plan", "Esc   Cancel", 809, 25, 147, 36)
+		button("execute", "Enter   Execute", 965, 25, 211, 36, true)
+	elif replay:
+		surface(Rect2(331, 20, 887, 46), INK, 12, LINE)
+		label("REPLAY    %d:%02d   /   %dx" % [replay.final_tick / 1200, replay.final_tick / 20 % 60, speed], 349, 50, 20, TEXT, true)
+		button("prev_battle", "[   Previous", 557, 25, 135, 36)
+		button("next_battle", "]   Next battle", 700, 25, 158, 36)
+		button("freeze", "Play" if frozen else "Freeze", 866, 25, 112, 36, frozen)
+		button("cinema", "F8   Hide HUD", 986, 25, 220, 36, false, "F8 to restore   /   F to follow   /   - and + for speed")
 	elif 0 in sim.eliminated:
 		info = (
 			"Spectating   /   "
@@ -2101,6 +2636,10 @@ func _draw() -> void:
 		)
 	elif routing:
 		info = "Plot route   /   Click to add   /   Enter to send   /   Right click to cancel"
+	elif mode == "strike" and Time.get_ticks_msec() < banner_until:
+		info = banner
+	elif mode == "strike":
+		info = "Target visible ground   /   Right click to cancel"
 	elif mode == "modular":
 		info = "Place the free refinery within four cells of a miner"
 	elif mode:
@@ -2110,20 +2649,23 @@ func _draw() -> void:
 		)
 	elif Time.get_ticks_msec() < banner_until:
 		info = banner
-	elif options.get("campaign", false):
-		info = ""
-	elif base.has("mcv"):
-		info = "Deploy your construction vehicle   [%s]" % bindings.name_for(KEY_D)
-	elif not base.has("power") and not base.has("thermal"):
-		info = "Build and place a power plant   [%s]" % bindings.name_for(KEY_Q)
-	elif not base.has("refinery"):
-		info = "Build an ore refinery to start mining"
-	elif not base.has("barracks"):
-		info = "Build barracks to train troops"
+	elif not options.get("campaign", false):
+		info = opening_hint()
+	var info_color := TEXT
+	if placing():
+		var preview := power_preview(mode)
+		if preview:
+			info += "    /    " + preview
+			if base.projected_power("refinery" if mode == "modular" else mode) < 0:
+				info_color = GOLD
 	if info:
 		var width := FONT.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40
 		surface(Rect2(772 - width * .5, 21, width, 44), Color(INK, .93), 14, LINE, true)
-		label(info, 772 - width * .5, 51, 22, TEXT, false, width, HORIZONTAL_ALIGNMENT_CENTER)
+		label(info, 772 - width * .5, 51, 22, info_color, false, width, HORIZONTAL_ALIGNMENT_CENTER)
+	if (replay or planning) and Time.get_ticks_msec() < banner_until and banner:
+		var width := FONT.get_string_size(banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 36
+		surface(Rect2(772 - width * .5, 76, width, 35), Color(INK, .93), 11, LINE)
+		label(banner, 772 - width * .5, 100, 19, TEXT, false, width, HORIZONTAL_ALIGNMENT_CENTER)
 	if mixer.subtitle and not paused and not finished:
 		var width := FONT.get_string_size(mixer.subtitle, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x + 36
 		var y := 683 if selected.size() > 1 or width > 560 else 832

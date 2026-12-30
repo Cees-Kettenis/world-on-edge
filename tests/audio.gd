@@ -21,7 +21,7 @@ func checks() -> void:
 	for key in mixer.captions:
 		var voice := mixer.clip(key)
 		check(voice and voice.get_length() > .1 and not voice.loop, "Voice " + key)
-	for i in 5:
+	for i in preload("res://game/campaign/story.gd").MISSIONS.size():
 		check(
 			(
 				mixer.captions["briefing_" + str(i)]
@@ -132,6 +132,12 @@ func checks() -> void:
 	mixer.say("critical", 4)
 	check(mixer.radio.stream == mixer.clip("move2"), "Same alert cooldown")
 	var area := Rect2(0, 0, 1336, 900)
+	mixer.distant(Vector2(-100, 450), area, 10.)
+	check(mixer.far_buses.size() == 3 and mixer.effects[0].bus == mixer.far_buses[0], "Distant artillery pans left")
+	var far := AudioServer.get_bus_index(mixer.far_buses[0])
+	check(AudioServer.get_bus_effect(far, 0) is AudioEffectLowPassFilter, "Muffled distant blast")
+	mixer.distant(Vector2(1450, 450), area, 40.)
+	check(not mixer.effects[1].playing, "Distant artillery cutoff")
 	mixer.spatial("fire/armour", Vector2(25, 450), area, -4.)
 	mixer.spatial("fire/armour", Vector2(1300, 450), area, -4.)
 	check(mixer.shots[0].bus != mixer.shots[1].bus and mixer.shots[0].playing, "Stereo positioning")
@@ -163,6 +169,17 @@ func checks() -> void:
 		check(
 			is_equal_approx(mixer.calm.volume_linear, at_rest), "Equal gain across construction arrangements"
 		)
+	mixer.radio.stop()
+	mixer.pending = ""
+	plane.altitude = 0.  # A fresh enemy air contact takes priority over a field report.
+	var tank := m.add("armour", 0, m.players[0].home)
+	tank.hp = tank.max_hp * .3
+	tank.last_hit = m.tick
+	mixer.observe(m)
+	check(mixer.radio.stream in [mixer.clip("units/report_hull"), mixer.clip("units/report_hull2")], "Hull report")
+	mixer.radio.stop()
+	mixer.observe(m)
+	check(not mixer.radio.playing, "One squad report per cooldown")
 	mixer.end_match(0)
 	check(
 		mixer.track == "all_clear" and not mixer.calm.playing and not mixer.environment.playing,

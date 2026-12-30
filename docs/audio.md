@@ -34,11 +34,15 @@ Each song opens with two bars of its main riff, then goes straight into an eight
 
 Steam vents, metal latches, ore tipping and power-up sounds mark everyday actions. A nearby factory, refinery or power plant adds a low mechanical rhythm. A passing locomotive adds rail noise in the direction of the train. Map ambience follows Effects and recedes during combat. Screen position determines the stereo location and level of nearby combat and movement. The nearest prominent walker supplies footsteps only when zoomed in.
 
+Heavy impacts just outside the camera use three low-pass buses, panned left, centre and right. They fade with distance and stop after 36 cells. Only currently visible terrain can produce this audio. A short cooldown keeps a barrage from drowning out nearby fire.
+
 ## Radio
 
 NATO, the Eastern Pact and Independent forces have different command voices. Each mobile unit has at least three selection and movement lines. Male crew roles include the engineer, infantry, driver, scout and pilot. The medic, drone operator and spotter have female voices. Campaign briefings play automatically and can be stopped or replayed with the button beside the speaker. Combat crews also alternate attack responses. New vehicle and infantry variants reuse the movement and firing audio of the related unit defined by `Catalog.archetype`.
 
 Headquarters danger interrupts ordinary orders. The radio retains at most one pending line and expires delayed acknowledgements after 950 milliseconds. Radio calls distinguish refinery, power and airfield damage, bridge repairs, pump captures, reinforcements and garrison changes. Enemy air contact requires an airborne plane visible to the local player.
+
+Scouts report contact. Tank crews call out hull damage, and infantry call for cover or a medic. Each of the five new field reports has two takes, including the bridge crossing call. Routine combat reports leave at least 18 seconds of game time between calls and wait for a clear radio channel.
 
 ## Rendering the score
 

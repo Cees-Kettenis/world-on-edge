@@ -1,6 +1,8 @@
 extends RefCounted
-## Cache integer-radius discs. Masked blits skip per-pixel GDScript work in large armies.
+## One pair of visibility maps per team. Large battles can stamp all the
+## integer discs at once. The portable path uses the same clipped circles.
 var discs := {}
+var sources := PackedVector3Array()
 var live: Image
 var explored: Image
 var revealed := false
@@ -13,9 +15,23 @@ func _init(size: int, chart: PackedByteArray):
 
 func clear(full: bool):
 	revealed = full
+	sources.clear()
 	live.fill(Color8(1, 0, 0) if full else Color.BLACK)
 	if full:
 		explored.fill(Color8(1, 0, 0))
+
+
+func resolve(native) -> void:
+	if sources.is_empty():
+		return
+	var n := live.get_width()
+	var masks: Array = native.visibility(sources, explored.get_data(), n)
+	if masks.is_empty():
+		for source in sources:
+			mark(Vector2i(source.x, source.y), int(source.z))
+	else:
+		live.set_data(n, n, false, Image.FORMAT_R8, masks[0])
+		explored.set_data(n, n, false, Image.FORMAT_R8, masks[1])
 
 
 func mark(cell: Vector2i, r: int):

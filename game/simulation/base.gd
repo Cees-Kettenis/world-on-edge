@@ -14,6 +14,8 @@ var demand := 0
 var counts := {}
 var queues := [[], [], [], [], []]
 var cooldown := 0
+const STRIKE_TIME := 180 * HZ
+var strike_wait := STRIKE_TIME
 var boost := 0
 var bonus := 0
 var earned := 0
@@ -67,23 +69,36 @@ func radar_online() -> bool:
 	return (has("radar") or has("ops") or has("skywatch")) and supply >= demand
 
 
-func refresh(all: Array) -> void:
+const GENERATION := {"power": 100, "thermal": 250, "reserve": 135, "substation": 75}
+
+
+func projected_power(kind: String) -> int:
+	# The new building starts at full health. Existing plants keep their current output.
+	return supply - demand + GENERATION.get(kind, 0) - C.DEMAND.get(kind, 0)
+
+
+func reset_totals() -> void:
 	counts.clear()
 	supply = 100 if ability == "grid" and boost > 0 else 0
 	demand = 0
+
+
+func count_power(u: E) -> void:
+	if u.kind == "power" or u.kind == "thermal":
+		supply += floori(GENERATION[u.kind] * u.hp / u.max_hp)
+	else:
+		supply += GENERATION.get(u.kind, 0)
+	demand += C.DEMAND.get(u.kind, 0)
+
+
+func refresh(all: Array) -> void:
+	reset_totals()
 	for u: E in all:
 		if u.side != side or u.hp <= 0:
 			continue
 		counts[u.kind] = counts.get(u.kind, 0) + 1
-		if u.kind == "power":
-			supply += floori(100 * u.hp / u.max_hp)
-		if u.kind == "thermal":
-			supply += floori(250 * u.hp / u.max_hp)
-		if u.kind == "reserve":
-			supply += 135
-		if u.kind == "substation":
-			supply += 75
-		demand += C.DEMAND.get(u.kind, 0)
+		if not u.mobile:
+			count_power(u)
 
 
 func missing(kind: String) -> String:
@@ -151,6 +166,13 @@ func click(kind: String, right: bool) -> String:
 
 
 func advance(sim) -> void:
+	var facility: String = C.NATIONAL_BUILDING[nation]
+	if not has(facility):
+		strike_wait = STRIKE_TIME
+	elif online(facility) and strike_wait > 0:
+		strike_wait -= 1
+		if strike_wait == 0:
+			sim.notice(side, "online", C.STRIKES[nation][0] + " ready")
 	if cooldown > 0:
 		cooldown -= 1
 		if cooldown > 0 and sim.tick % 2 == 0 and online("market"):

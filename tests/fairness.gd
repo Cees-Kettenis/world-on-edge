@@ -26,6 +26,18 @@ func exchange(reverse: bool, extra: bool) -> void:
 	check(sim.winner == (0 if extra else 2), "Both sides can return fire on a lethal tick")
 
 
+func ranger_recovery(reverse: bool) -> void:
+	var sim := Encounter.blank(reverse)
+	var ranger: Match.E
+	for i in 2:
+		if i == int(reverse):
+			ranger = sim.add("ranger", 0, Vector2i(47, 47))
+		else:
+			sim.add("infantry", 1, Vector2i(49, 49)).hp = 1
+	sim.step()
+	check(ranger.last_hit == sim.tick and ranger.hp == ranger.max_hp, "Recover after return fire")
+
+
 func evacuation() -> void:
 	# Deliberately register the opposing shooter before the shelter.
 	var sim := Encounter.blank(false)
@@ -85,6 +97,32 @@ func play(swap: bool, reverse: bool, ticks: int) -> Array:
 	return state
 
 
+func dense_targets() -> void:
+	var sim := Encounter.blank(false)
+	var units := []
+	for i in 120:
+		var cell := Vector2i(42 + i % 12, 43 + i / 12)
+		units.append(sim.add("infantry", 1, cell))
+	var shooter := sim.add("armour", 0, Vector2i(48, 48))
+	var grid := Match.TargetGrid.new(sim.field.size, sim.seats)
+	grid.rebuild(sim.entities.values())
+	for pos in [Vector2(47.99, 48), Vector2(48, 48), Vector2(51, 50.999), Vector2(54, 48)]:
+		shooter.pos = pos
+		var close := grid.enemies(shooter, 6.5)
+		var index := -1
+		for target in units:
+			if target.pos.distance_to(pos) <= 6.5:
+				var next := close.find(target)
+				check(next > index, "Keep in-range enemies in registration order at grid boundaries")
+				index = next
+		check(grid.enemies(shooter, 9.).size() == units.size(), "Long-range weapons use the full list")
+	# Neither firing nor advancing is allowed during reload with a target in range.
+	shooter.action = "advance"
+	shooter.cooldown = 3
+	sim.update_vision()
+	check(sim.fire(shooter, units) and shooter.cooldown == 3, "Hold position while reloading")
+
+
 func benchmark() -> void:
 	var game := Match.new(2, 0, 3, -1)
 	for side in 2:
@@ -103,9 +141,11 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	evacuation()
 	sortie()
+	dense_targets()
 	for reverse in [false, true]:
 		exchange(reverse, false)
 		exchange(reverse, true)
+		ranger_recovery(reverse)
 	var ticks := Balance.LIMIT if "--full" in args else 10 * Match.HZ
 	var baseline := play(false, false, ticks)
 	for swap in [false, true]:

@@ -215,7 +215,7 @@ func bounds(kind: String, western: bool) -> Array:
 
 func get_model(kind: String, side := 2, reverse := false, western := false) -> Mesh:
 	if uses_roster(kind, western) and (kind in Roster.VEHICLES or kind in Roster.TROOPS):
-		return roster_model(kind, side, 7 if reverse else 1, -1, western)
+		return moving(kind, side, 7 if reverse else 1, -1, western)
 	if reverse and UNITS.has(kind + "_back"):
 		kind += "_back"
 	var key := "%s_%s_%s" % [kind, side, western]
@@ -316,58 +316,94 @@ func card(texture: Texture2D, box: Array, apron: float, material: Material) -> A
 	return surface.commit()
 
 
-func roster_model(kind: String, side: int, direction: int, frame: int, western: bool) -> Mesh:
-	var vehicle := kind in Roster.VEHICLES
+# The static cards and instanced shader use the same atlas bounds and foot anchors.
+class Frame:
+	var atlas: Texture2D
+	var box: Array
+	var apron: float
+
+	func _init(sheet: Texture2D, bounds: Array, contact: float) -> void:
+		atlas = sheet
+		box = bounds
+		apron = contact
+
+	func crop() -> Vector4:
+		var size := atlas.get_size()
+		return Vector4(box[0] / size.x, box[1] / size.y, box[2] / size.x, box[3] / size.y)
+
+	func shape(alternate: bool) -> Vector4:
+		var width: float = box[4]
+		var height: float = width * (box[3] - box[1]) / (box[2] - box[0])
+		return Vector4(width, height, minf(height * .4, width * apron), float(alternate))
+
+
+func mobile_frame(kind: String, direction: int, frame: int, western: bool) -> Frame:
 	var pose := floori(frame * 4. / 6.) if frame >= 0 else 1
-	if vehicle:
-		pose = [1, 0, 2, 0, 1, 3, 4, 3][direction]
-	var key := "roster_%s_%d_%d" % [kind, side, pose]
-	if not library.has(key):
-		var frames: Array = Roster.VEHICLES[kind] if vehicle else Roster.TROOPS[kind]
-		cache_mesh(key, kind, sheet(kind, western), frames[pose], side, .14 if vehicle else .085, true)
-	return library[key]
-
-
-# These frames use matching foot anchors so the stride follows distance travelled.
-func moving(kind: String, side: int, direction: int, frame: int, western := false) -> Mesh:
-	if uses_roster(kind, western) and (kind in Roster.VEHICLES or kind in Roster.TROOPS):
-		return roster_model(kind, side, direction, frame, western)
-	var away := direction in [5, 6, 7]
+	if uses_roster(kind, western):
+		if kind in Roster.VEHICLES:
+			var view: int = [1, 0, 2, 0, 1, 3, 4, 3][direction]
+			return Frame.new(sheet(kind, western), Roster.VEHICLES[kind][view], .14)
+		if kind in Roster.TROOPS:
+			return Frame.new(sheet(kind, western), Roster.TROOPS[kind][pose], .085)
+	var away := direction >= 5
 	if kind in FLEET:
-		var angle := [0, -1, 1, -1, 0, -1, 2, -1][direction] as int
-		if angle < 0:
-			return get_model(kind, side, away, western)
-		var key := "%s_%d_view%d" % [kind, side, angle]
-		if not library.has(key):
-			cache_mesh(key, kind, CARS, FLEET[kind][angle], side, .14, true)
-		return library[key]
-	if frame < 0:
-		return get_model(kind, side, away, western)
+		var angle: int = [0, -1, 1, -1, 0, -1, 2, -1][direction]
+		if angle >= 0:
+			return Frame.new(CARS, FLEET[kind][angle], .14)
+	if frame < 0 or kind in FLEET:
+		if away and UNITS.has(kind + "_back"):
+			kind += "_back"
+		return Frame.new(sheet(kind, western), bounds(kind, western), .13)
 	if kind in SUPPORT_TROOPS:
-		var pose := floori(frame * 4. / 6.)
-		var key := "%s_%d_%d" % [kind, pose, side]
-		if not library.has(key):
-			var clip: Array = UNITS[kind].duplicate()
-			var offset := roundi((pose - 1) * 313.5)
-			clip[0] += offset
-			clip[2] += offset
-			cache_mesh(key, kind, SUPPORT, clip, side, .09, true)
-		return library[key]
+		var clip: Array = UNITS[kind].duplicate()
+		var offset := roundi((pose - 1) * 313.5)
+		clip[0] += offset
+		clip[2] += offset
+		return Frame.new(SUPPORT, clip, .09)
 	var row := 2 if kind == "engineer" else (1 if away else 0)
-	var key := "stride_%d_%d_%d" % [row, frame, side]
+	var centers: Array = [
+		[150, 408, 666, 924, 1187, 1440],
+		[153, 409, 666, 910, 1180, 1430],
+		[139, 400, 650, 909, 1169, 1429]
+	][row]
+	var center: int = centers[frame]
+	var y: int = [11, 346, 688][row]
+	var half := mini(125, 1535 - center)
+	return Frame.new(WALK, [center - half, y, center + half, y + 315, half * .0047], .085)
+
+
+func moving(kind: String, side: int, direction: int, frame: int, western := false) -> Mesh:
+	var view := mobile_frame(kind, direction, frame, western)
+	# Support troops share a crop between idle and stride 2, with different foot anchors.
+	var key := "%s_%s_%s_%s_%s" % [kind, side, view.atlas.resource_path, view.box, view.apron]
 	if not library.has(key):
-		var centers: Array = [
-			[150, 408, 666, 924, 1187, 1440],
-			[153, 409, 666, 910, 1180, 1430],
-			[139, 400, 650, 909, 1169, 1429]
-		][row]
-		var center: int = centers[frame]
-		var y: int = [11, 346, 688][row]
-		var half := mini(125, 1535 - center)
-		cache_mesh(
-			key, kind, WALK, [center - half, y, center + half, y + 315, half * .0047], side, .085, true
-		)
+		cache_mesh(key, kind, view.atlas, view.box, side, view.apron, true)
 	return library[key]
+
+
+# The vertex shader indexes eight idle directions, six front strides and six back strides.
+func troop_material(kind: String, side: int, western: bool) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://game/world/troop.gdshader")
+	var crops := PackedVector4Array()
+	var shapes := PackedVector4Array()
+	var atlas := mobile_frame(kind, 0, -1, western).atlas
+	var alternate := atlas
+	for index in 20:
+		var facing := index if index < 8 else (1 if index < 14 else 7)
+		var frame := (index - 8) % 6 if index >= 8 and C.is_infantry(kind) else -1
+		var view := mobile_frame(kind, facing, frame, western)
+		if view.atlas != atlas:
+			assert(alternate == atlas or alternate == view.atlas)
+			alternate = view.atlas
+		crops.append(view.crop())
+		shapes.append(view.shape(view.atlas != atlas))
+	mat.set_shader_parameter("atlas", atlas)
+	mat.set_shader_parameter("alternate", alternate)
+	mat.set_shader_parameter("team", TEAM[side])
+	mat.set_shader_parameter("crops", crops)
+	mat.set_shader_parameter("shapes", shapes)
+	return mat
 
 
 # A raised centre section and swept wing surfaces let the airframe pitch and bank in 3D.

@@ -54,6 +54,15 @@ func model(kind: String) -> ArrayMesh:
 		for i in 3:
 			box(Vector3(0, .23, .085 * (i - 1)), Vector3(.84, .038, .072), Color("a06d44"))
 		box(Vector3(0, .35, -.1), Vector3(.84, .1, .036), Color("ae8053"))
+	elif kind == "wreck":
+		var lean := Basis(Vector3.RIGHT, -.13)
+		box(Vector3(0, .12, 0), Vector3(1.4, .18, .77), Color("483931"), lean)
+		for side in [-1, 1]:
+			box(Vector3(.09 * side, .09, .42 * side), Vector3(1.47, .14, .14), Color("252527"))
+		box(Vector3(-.19, .29, .08), Vector3(.58, .19, .55), Color("393330"), Basis(Vector3.UP, -.5))
+		box(Vector3(.26, .27, .33), Vector3(.84, .06, .065), Color("242328"), Basis(Vector3.UP, -.5))
+		for i in 4:
+			box(Vector3(-.47 + .26 * i, .22, -.22), Vector3(.075,.045,.17), Color("8e4929"), lean)
 	else:
 		debris()
 	surface.index()

@@ -95,9 +95,9 @@ func _draw() -> void:
 	label("01    /    PORT KESTREL", 94, 211, 20, DIM, true)
 	for i in Story.MISSIONS.size():
 		if i == 3:
-			label("02    /    THE BORDER", 94, 593, 20, DIM, true)
+			label("02    /    THE BORDER", 94, 522, 20, DIM, true)
 		var row: Dictionary = Story.MISSIONS[i]
-		var area := Rect2(91, 232 + i * 110 + (52 if i >= 3 else 0), 398, 96)
+		var area := Rect2(91, 225 + i * 94 + (38 if i >= 3 else 0), 398, 86)
 		var active := i == index
 		var enabled := i <= completed
 		var hot := enabled and area.has_point(pointer)

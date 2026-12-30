@@ -5,9 +5,10 @@ const Match = preload("res://game/simulation/match.gd")
 const Rules = preload("res://game/simulation/skirmish_rules.gd")
 const Snapshot = preload("res://game/multiplayer/lan_snapshot.gd")
 const C = Match.C
-const PROTOCOL := "world-on-edge-lan-2"
+const PROTOCOL := "world-on-edge-lan-3"
 const PORT := 37871
 const DISCOVERY := 37872
+const Commands = preload("res://game/simulation/commands.gd")
 const ORDER_LIMIT := 16384
 const FRAME_LIMIT := 1048576
 const TIMEOUT := 12000
@@ -318,7 +319,7 @@ static func _allowed(command: Dictionary) -> bool:
 			return false
 		var item = command[key]
 		if item is Array:
-			if item.size() > 512:
+			if item.size() > (Commands.GROUP_LIMIT if key == "ids" else 512):
 				return false
 			for part in item:
 				if not (part is int or part is Vector2i):
@@ -332,7 +333,7 @@ static func _allowed(command: Dictionary) -> bool:
 
 
 func _apply_command(command: Dictionary) -> bool:
-	return preload("res://game/simulation/commands.gd").apply(sim, 1, command)
+	return Commands.apply(sim, 1, command)
 
 
 func _guest_packet(packet: Array) -> void:
@@ -402,6 +403,8 @@ func _valid_settings(value: Dictionary) -> bool:
 
 
 func _open() -> void:
+	if hosting:
+		settings.seed = randi()
 	sim = Match.new(settings.map, settings.player, settings.enemy, -1, settings.swap, settings)
 	_udp.close()
 	_tcp.stop()

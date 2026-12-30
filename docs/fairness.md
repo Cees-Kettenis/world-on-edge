@@ -22,6 +22,7 @@ After four waves the stock AI prioritises a visible victory objective. Aircraft 
 
 * Initial IDs follow starting position. When both controllers are due to think, first choice alternates between the two starting positions. Production orders finishing on the same tick alternate priority separately. Each player retains their own queue, credit costs and build time.
 * Ground units choose targets before anyone on the ground moves. Combat stores the damage at the time each shot is committed. Occupants can return fire on the tick they evacuate. A lethal exchange can eliminate both sides, and several hits on one victim give one kill.
+* A Ranger who fires outside a building and earns a kill recovers 20 health after the volley, provided the Ranger survived the return fire.
 * Surviving units move and interact with buildings after those hits resolve. Engineers still have to reach the building and complete the capture. The normal visibility, occupancy and evacuation rules apply.
 * Automatic target searches use a local grid of opposing units. Candidates stay in their original order, and normal sight, range and target filters make the final decision. Direct commands and ground suppression use their own target checks.
 

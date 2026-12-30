@@ -40,6 +40,32 @@ func check_portrait(kind: String, western: bool) -> void:
 		)
 
 
+# Every direction and stride in the GPU table must retain the painted
+# crop, scale and foot anchor of the corresponding standalone mesh.
+func check_frames(kind: String, western: bool) -> void:
+	var mat := art.troop_material(kind, 0, western)
+	var crops: PackedVector4Array = mat.get_shader_parameter("crops")
+	var shapes: PackedVector4Array = mat.get_shader_parameter("shapes")
+	for direction in 8:
+		for step in range(-1, 6 if C.is_infantry(kind) else 0):
+			var index := direction if step < 0 else (14 if direction >= 5 else 8) + step
+			var mesh := art.moving(kind, 0, direction, step, western)
+			var source := mesh.surface_get_material(0) as ShaderMaterial
+			var shape := shapes[index]
+			var sheet := "alternate" if shape.w else "atlas"
+			var label := "%s facing %d stride %d" % [kind, direction, step]
+			check(source.get_shader_parameter("atlas") == mat.get_shader_parameter(sheet), label + " sheet")
+			var uv: PackedVector2Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+			var rect := Rect2(uv[0], Vector2.ZERO)
+			for point in uv:
+				rect = rect.expand(point)
+			var crop := Vector4(rect.position.x, rect.position.y, rect.end.x, rect.end.y)
+			check(crop.is_equal_approx(crops[index]), label + " crop")
+			var extent := mesh.get_aabb().size
+			check(is_equal_approx(extent.y, (shape.y - shape.z) / .819), label + " height")
+			check(is_equal_approx(extent.x, (shape.x + shape.z / .5736) / sqrt(2.)), label + " width")
+
+
 func _initialize() -> void:
 	var kinds := C.NATIONAL_BUILDING + C.LANDMARKS.values() + ["mcv", "hq"]
 	for tab in C.ITEMS:
@@ -47,6 +73,8 @@ func _initialize() -> void:
 	for western in [false, true]:
 		for kind in kinds:
 			check_portrait(kind, western)
+		for kind in C.VEHICLES + C.ITEMS[2]:
+			check_frames(kind, western)
 		for side in 2:
 			for kind in C.VEHICLES + C.ITEMS[2]:
 				var poses := {}

@@ -13,7 +13,11 @@ func _ready() -> void:
 	config.day_cycle = false
 	options = config
 	super._ready()
-	operation.begin(sim, mission_index)
+	if sim.rules is Objectives:
+		operation = sim.rules
+	else:
+		operation.begin(sim, mission_index)
+	world.update_fog()
 	refresh_map()
 
 

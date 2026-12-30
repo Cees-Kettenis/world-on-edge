@@ -14,10 +14,35 @@ var grid := AStarGrid2D.new()
 var landmarks: Dictionary[Vector2i,String] = {}
 var revision := 0
 var crossings := {}
+var open_spans := {}
 
 var starts: Array[Vector2i] = []
 var towns: Array[Vector2i] = []
 var tracks := -1
+var shipyards := {}
+var marine: AStarGrid2D
+
+
+func amphibious(kind: String) -> bool:
+	return kind == "carrier" and index in [6, 9, 13]
+
+
+func marine_route(start: Vector2i, end: Vector2i) -> PackedVector2Array:
+	if not marine:
+		marine = AStarGrid2D.new()
+		marine.region = bounds
+		marine.diagonal_mode = grid.diagonal_mode
+		marine.default_estimate_heuristic = grid.default_estimate_heuristic
+		marine.default_compute_heuristic = grid.default_compute_heuristic
+		marine.update()
+		for y in size:
+			for x in size:
+				var cell := Vector2i(x, y)
+				if at(cell) != WATER and not is_clear(cell):
+					marine.set_point_solid(cell, true)
+	if not bounds.has_point(end):
+		return PackedVector2Array()
+	return marine.get_point_path(start, end)
 
 
 func _init(id: int, seats := 2) -> void:
@@ -174,17 +199,18 @@ func is_clear(p: Vector2i) -> bool:
 
 func block(rect: Rect2i, solid: bool) -> void:
 	grid.fill_solid_region(rect, solid)
+	if marine:
+		marine.fill_solid_region(rect, solid)
 	revision += 1
 
 
-func near(p: Vector2i, used: Dictionary = {}, max_ring := 9) -> Vector2i:
+func near(p: Vector2i, used: Dictionary = {}, max_ring := 9, water := false) -> Vector2i:
 	for r in range(max_ring + 1):
 		for y in range(-r, r + 1):
-			for x in range(-r, r + 1):
-				if maxi(absi(x), absi(y)) != r:
-					continue
+			var step := 1 if absi(y) == r else 2 * r
+			for x in range(-r, r + 1, step):
 				var c := p + Vector2i(x, y)
-				if is_clear(c) and not used.has(c):
+				if not used.has(c) and (is_clear(c) or (water and at(c) == WATER)):
 					return c
 	return Vector2i(-1, -1)
 
@@ -254,5 +280,15 @@ func rebuild(depot: Vector2i) -> void:
 	for p: Vector2i in crossings[depot]:
 		terrain[p.y * size + p.x] = BRIDGE
 		grid.set_point_solid(p, false)
+	open_spans[depot] = crossings[depot]
 	crossings.erase(depot)
+	revision += 1
+
+
+func demolish(depot: Vector2i) -> void:
+	for p: Vector2i in open_spans[depot]:
+		terrain[p.y * size + p.x] = WATER
+		grid.set_point_solid(p, true)
+	crossings[depot] = open_spans[depot]
+	open_spans.erase(depot)
 	revision += 1

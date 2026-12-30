@@ -3,7 +3,12 @@ const Match = preload("res://game/simulation/match.gd")
 
 
 func _initialize():
-	for scenario in Match.C.MAPS.size() + 2:
+	# Release checks split independent matches between processes. Running
+	# this script directly still plays every map and both alternate modes.
+	var args := OS.get_cmdline_user_args()
+	var first := int(args[0]) if args.size() == 2 else 0
+	var stride := int(args[1]) if args.size() == 2 else 1
+	for scenario in range(first, Match.C.MAPS.size() + 2, stride):
 		var mode := maxi(0, scenario - Match.C.MAPS.size() + 1)
 		var map := scenario if mode == 0 else 0
 		var m := (

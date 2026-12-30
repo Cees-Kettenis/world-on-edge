@@ -24,6 +24,7 @@ var next := 0
 var push := 0
 var phase := 0
 var waves := 0
+var operation := ""
 var first_attack := -1
 const FIRST_WAVE := [480, 330, 235]
 const INTERVAL := [150, 115, 90]
@@ -54,10 +55,17 @@ class Survey:
 	var jets: Array[E] = []
 	var fields: Array[E] = []
 	var occupied := 0
+	var shipyard := false
 	var shelter: E
 	var rich: E
 	var objective: E
+	var exposed := false
 	var threat: E
+	var miner: E
+	var refinery: E
+	var hospital: E
+	var repair_bay: E
+	var infrastructure: E
 	var enemy_air := 0
 	var enemy_armour := 0
 	var enemy_troops := 0
@@ -85,16 +93,37 @@ func build(sim, b: Base, key: String, index: int) -> void:
 			return
 
 
+# Once command falls, Buildings and Elimination publicly mark the remaining
+# objectives. Stop production before chasing single survivors around the map.
+func priority(u: E) -> int:
+	match u.kind:
+		"factory":
+			return 5
+		"barracks":
+			return 4
+		"airfield":
+			return 3
+		"refinery":
+			return 2
+	return 0 if u.mobile or u.garrison else 1
+
+
 func survey(sim, b: Base) -> Survey:
 	var info := Survey.new()
 	var foe: int = sim.rival(side, waves)
 	var far: Vector2i = sim.players[foe].home
-	var exposed: bool = sim.rules.reveal_survivors(sim.players[foe])
+	info.exposed = sim.rules.reveal_survivors(sim.players[foe])
 	var reserved := {}
 	for u: E in sim.entities.values():
 		if u.aboard or u.hp <= 0:
 			continue
 		if u.side == side:
+			if u.kind == "hospital":
+				info.hospital = u
+			elif u.kind == "workshop":
+				info.repair_bay = u
+			if u.kind == "workshop" and sim.field.shipyards.has(u.bounds.position):
+				info.shipyard = true
 			if u.garrison:
 				info.occupied += 1
 			elif u.kind == "jet":
@@ -132,13 +161,20 @@ func survey(sim, b: Base) -> Survey:
 			continue
 		if (
 			u.side == foe
-			and (visible or exposed or (not u.mobile and u.seen[side]))
+			and (visible or info.exposed or (not u.mobile and u.seen[side]))
 			and sim.rules.is_objective(u)
 		):
-			if u.kind in ["hq", "mcv"] or not info.objective:
+			if not info.objective or u.kind in ["hq", "mcv"] or (info.exposed and priority(u) > priority(info.objective)):
 				info.objective = u
 		if not visible:
 			continue
+		if u.side == foe:
+			if u.kind == "refinery":
+				info.refinery = u
+			if u.kind == "miner":
+				info.miner = u
+			elif u.kind in ["power", "factory", "refinery", "radar", "barracks"]:
+				info.infrastructure = u
 		if u.distance(b.home) < 15 and (not info.threat or u.distance(b.home) < info.threat.distance(b.home)):
 			info.threat = u
 		if u.kind == "jet":
@@ -177,6 +213,12 @@ func think(sim) -> void:
 					break
 		elif b.ability != "grid" or b.supply - b.demand < 25:
 			sim.ability(side)
+	if waves and not b.strike_wait:
+		var target := info.infrastructure if info.infrastructure else info.objective
+		if b.nation in [C.Country.GERMANY, C.Country.CHINA]:
+			target = info.threat if info.threat else info.miner
+		if target and sim.visible(side, target.cell()):
+			sim.launch_strike(side, target.cell())
 	dispatch(sim, b, info)
 	phase += 1
 
@@ -282,6 +324,8 @@ func recruit(b: Base, info: Survey) -> void:
 	if b.has("factory") and not b.current(3) and info.vehicles < vehicle_limit and b.cash >= 350:
 		if can_special and C.tab(unique) == 3:
 			b.queue(unique)
+		elif info.shipyard and b.has("ops") and not b.has("carrier") and b.cash >= C.COST.carrier:
+			b.queue("carrier")
 		elif personality == Style.AGGRESSIVE and b.produced[1] % 2 == 1:
 			b.queue("scout")
 		elif personality == Style.ADAPTIVE and info.enemy_troops >= 3:
@@ -306,6 +350,54 @@ func assign_sites(sim, info: Survey) -> void:
 		if best:
 			sim.order(unit, "bridge" if best.kind == "depot" else "capture", best.cell(), best.id)
 			info.fields.erase(best)
+
+
+# Separate from crate randomness. Replays and paired simulations use the match seed.
+func plan(info: Survey, rng: RandomNumberGenerator) -> String:
+	var choices := ["assault", "flank", "split"]
+	if info.miner and info.vehicles:
+		choices.append("raid")
+		if personality in [Style.AGGRESSIVE, Style.ADAPTIVE]:
+			choices.append("raid")
+	if info.infrastructure:
+		choices.append("sabotage")
+		for jet in info.jets:
+			if jet.action == "idle" and jet.rounds > 0:
+				choices.append("sortie")
+				if personality == Style.AIR:
+					choices.append("sortie")
+				break
+	if operation != "assault":
+		choices = choices.filter(func(choice): return choice != operation)
+	return choices[rng.randi_range(0, choices.size() - 1)]
+
+
+func flank_point(sim, home: Vector2i, goal: Vector2i, rng: RandomNumberGenerator) -> Vector2i:
+	var offset := Vector2(goal - home).orthogonal().normalized() * minf(22., home.distance_to(goal) * .3)
+	if rng.randi() % 2:
+		offset = -offset
+	for direction in [1, -1]:
+		var point: Vector2i = sim.field.near((home + goal) / 2 + Vector2i(offset * direction))
+		if point.x >= 0:
+			return point
+	return Vector2i(-1, -1)
+
+
+# Withdraw a badly damaged unit to a friendly repair site, or regroup at home.
+# A direct threat to the base still takes priority. Never use unseen contacts.
+func withdraw(sim, b: Base, info: Survey, unit: E) -> bool:
+	if not waves or info.threat or unit.hp > unit.max_hp * .28 or sim.tick - unit.last_hit > 12 * Base.HZ:
+		return false
+	var facility := info.repair_bay if unit.vehicle else info.hospital
+	var point := facility.cell() if facility else b.home
+	if unit.pos.distance_squared_to(point) <= 25:
+		return true
+	if unit.action != "move" or unit.destination.distance_squared_to(point) > 36:
+		var safe: Vector2i = sim.field.near(point, {}, 6)
+		if safe.x < 0 or not sim.field.route(unit.cell(), safe):
+			return false
+		sim.order(unit, "move", safe)
+	return true
 
 
 func dispatch(sim, b: Base, info: Survey) -> void:
@@ -342,6 +434,29 @@ func dispatch(sim, b: Base, info: Survey) -> void:
 	# eighth wave, and Relaxed always keeps aircraft with the ground groups.
 	var focus: bool = waves >= 4 and info.objective and sim.visible(side, goal)
 	var repeat_sortie := level == 2 or (level == 1 and waves >= 8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sim.rules.rng.seed + side * 7919 + waves * 104729
+	var tactic := "assault"
+	var flank := Vector2i(-1, -1)
+	if attack and not waves:
+		places = rng.randi_range(maxi(1, places * 2 / 3), places)
+	elif attack and not info.exposed and waves % 3 != 0:
+		tactic = plan(info, rng)
+		focus = focus and tactic == "assault"
+		if tactic in ["flank", "split"]:
+			flank = flank_point(sim, b.home, goal, rng)
+			if flank.x < 0:
+				tactic = "assault"
+		elif tactic == "raid":
+			places = mini(places, 3)
+		elif tactic == "sabotage":
+			places = mini(places, 5)
+	# A second raider waits on the visible miner's return route. A split
+	# assault gathers its two wings at different approaches before advancing.
+	var intercept := Vector2i(-1, -1)
+	if tactic == "raid" and info.refinery and info.miner:
+		intercept = sim.field.near((info.miner.cell() + info.refinery.cell()) / 2, {}, 4)
+	var wings := [[], []]
 	var sent := 0
 	for jet: E in info.jets:
 		if jet.action != "idle":
@@ -351,7 +466,11 @@ func dispatch(sim, b: Base, info: Survey) -> void:
 		elif focus and repeat_sortie and not attack:
 			sim.order(jet, "attack", goal, info.objective.id)
 		elif attack and sent < places and (waves or level == 2 or not info.army or personality == Style.AIR):
-			if focus:
+			if tactic in ["raid", "sabotage"]:
+				continue
+			if tactic == "sortie":
+				sim.order(jet, "attack", info.infrastructure.cell(), info.infrastructure.id)
+			elif focus:
 				sim.order(jet, "attack", goal, info.objective.id)
 			else:
 				sim.order(jet, "advance", goal)
@@ -359,21 +478,59 @@ func dispatch(sim, b: Base, info: Survey) -> void:
 	for u: E in info.army:
 		if u.action == "garrison" and not info.threat:
 			continue
+		if withdraw(sim, b, info, u):
+			continue
 		if info.threat and u.pos.distance_to(Vector2(b.home)) < 22:
 			sim.order(u, "advance", info.threat.cell())
 		elif attack and sent < places:
-			if focus and C.DAMAGE.has(u.kind):
+			if tactic == "sortie":
+				continue
+			if tactic == "raid":
+				if u.kind not in C.VEHICLES:
+					continue
+				if sent == 1 and intercept.x >= 0 and sim.field.route(u.cell(), intercept):
+					sim.order(u, "move", intercept)
+				else:
+					sim.order(u, "advance", info.miner.cell())
+			elif tactic == "sabotage":
+				if not C.DAMAGE.has(u.kind):
+					continue
+				sim.order(u, "attack", info.infrastructure.cell(), info.infrastructure.id)
+			elif flank.x >= 0 and sim.field.route(u.cell(), flank):
+				wings[sent % 2 if tactic == "split" else 0].append(u.id)
+			elif focus and C.DAMAGE.has(u.kind):
 				sim.order(u, "attack", goal, info.objective.id)
 			else:
 				sim.order(u, "advance", goal + Vector2i(u.id % 3 - 1, (u.id / 3) % 3 - 1))
 			sent += 1
+	for i in 2:
+		var ids: Array = wings[i]
+		if not ids:
+			continue
+		var point := flank
+		if i:
+			var alternate: Vector2i = sim.field.near(b.home + goal - flank)
+			if alternate.x >= 0 and sim.field.route(sim.entities[ids[0]].cell(), alternate):
+				point = alternate
+		if not sim.field.route(point, sim.field.near(goal)):
+			sim.send_group(ids, goal, "advance", null, false, side)
+			continue
+		var direction := goal - point
+		sim.send_group(ids, point, "advance", null, false, side, direction)
+		sim.send_group(ids, goal, "advance", null, true, side, direction)
 	if sent > 0:
 		if waves == 0:
 			first_attack = sim.tick
+		operation = tactic
 		waves += 1
 		var interval: int = INTERVAL[level]
 		if personality == Style.AGGRESSIVE:
 			interval = interval * 2 / 3
 		elif personality in [Style.INDUSTRIAL, Style.DEFENSIVE]:
 			interval += 20
+		if tactic in ["raid", "sabotage", "sortie"]:
+			interval = interval * 2 / 3
+		interval += rng.randi_range(-interval / 6, interval / 6)
+		if info.exposed:
+			interval = mini(interval, 24)
 		push = sim.tick + interval * Base.HZ

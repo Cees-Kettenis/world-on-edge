@@ -29,3 +29,19 @@ Run `godot --headless --script tests/nations.gd` to test those eight encounters,
 The `Country` enum in `game/catalog.gd` ties together `NATIONS`, `NATIONAL_UNIT`, `NATIONAL_BUILDING` and `PASSIVE`. Register a unit in its production tab and choose its source building as the first prerequisite. `Base.items()` filters the roster and `Base.missing()` enforces ownership. Keep each visible tab within eight entries.
 
 Assign a familiar visual and sound fallback in `ARCHETYPES`. Register stat defaults, size, power and hints in the catalogue. Put one-time spawn modifiers and damage matchups in `game/simulation/nations.gd`, with ongoing bonuses at the point of use in `Base` or `Match`. Add a country case to the roster test.
+
+## National strikes
+
+The national facility charges a strike in 180 seconds. Power cuts pause the clock. Losing the facility resets it. Choose the strike below your ability and click a point in live vision. All sides see the target for six seconds before impact. Strikes spare allies, aircraft in flight and public sites.
+
+| Country | Strike | Effect |
+| --- | --- | --- |
+| US | Sun lance | Deals 760 damage at the centre, falling by 120 per cell out to five cells |
+| Germany | Blackout | Disables vehicle and defence weapons for 15 seconds within seven cells |
+| UK | Night flight | Deals 850 damage to structures within five cells |
+| Russia | Red dawn | Deals 450 damage within six cells |
+| China | Fire rain | Deals 260 damage to mobile ground targets within eight cells |
+| North Korea | Tunnel raid | Sends three infantry and a breaker to clear ground near the target |
+| Mexico | Uprising | Sends two guards and two pathfinders to clear ground near the target |
+
+Rangers recover 20 health per kill outside buildings. Sentinels repair 12 health a second after eight seconds without taking damage. A Spotter hit marks a mobile target for four seconds. Other unit types deal 20% more damage to marked targets. Mammoth shells deal 30% splash damage within 1.5 cells. Outriders fire in pairs. Each Warden repairs its garrison by five health per second. Vaqueros take up to 40 credits of carried ore per hit on a miner.

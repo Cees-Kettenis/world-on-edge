@@ -12,6 +12,7 @@ const ACCOUNT := [
 	"counts",
 	"queues",
 	"cooldown",
+	"strike_wait",
 	"boost",
 	"bonus",
 	"earned",
@@ -157,6 +158,9 @@ static func _extra(sim: Match) -> Dictionary:
 	if sim.pings.has(team):
 		extra.pings[team] = sim.pings[team].duplicate()
 		extra.pings[team].side = _flip(extra.pings[team].side)
+	extra.strikes = sim.strikes.duplicate(true)
+	for strike in extra.strikes:
+		strike.side = _flip(strike.side)
 	return extra
 
 
@@ -165,6 +169,7 @@ static func restore(sim: Match, frame: Array) -> void:
 	sim.eliminated = extra.out
 	sim.winning_team = extra.team
 	sim.pings = extra.pings
+	sim.strikes = extra.strikes
 	for i in extra.summary:
 		_restore(sim.players[i], SUMMARY, extra.summary[i])
 	for i in range(2, sim.players.size()):
@@ -174,6 +179,9 @@ static func restore(sim: Match, frame: Array) -> void:
 	sim.vision[0] = frame[2]
 	sim.known[0] = frame[3]
 	sim.rules.drops = frame[4]
+	for depot in sim.field.open_spans.keys():
+		if depot in frame[5]:
+			sim.field.demolish(depot)
 	for depot in sim.field.crossings.keys():
 		if depot not in frame[5]:
 			sim.field.rebuild(depot)

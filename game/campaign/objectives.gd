@@ -40,7 +40,10 @@ func begin(sim, scenario: int) -> void:
 		for i in 2 if index == 0 else 1:
 			carriers.append(sim.add("carrier", 0, home + Vector2i(i * 2 - 1, -4)))
 		escort = carriers[0]
-	if index == 4:
+	if index == 5:
+		sites.depot.side = 1
+		sim.field.rebuild(sites.depot.bounds.position)
+	if index in [4, 5]:
 		sim.add("engineer", 0, home + Vector2i(1, 4))
 		sim.add("engineer", 0, home + Vector2i(-1, 4))
 	sim.update_vision()
@@ -117,6 +120,33 @@ func refresh(sim) -> void:
 			evacuate(sim)
 		3, 4:
 			restore(sim)
+		5:
+			cut_line(sim)
+
+
+func cut_line(sim) -> void:
+	if sites.depot.side == 1:
+		goal("Cut the shortcut", "Send an engineer to the enemy depot.", {"Depot": sites.depot.pos})
+		return
+	var airport: E = sites.airport
+	if not stage:
+		change(sim, 1, "Inés   /   The convoy has stopped. Get another engineer to the airport.")
+	if airport.side != 0:
+		held = 0
+		goal("Claim the airstrip", "Send an engineer to the airport.", {"Airport": airport.pos})
+		return
+	if stage == 1:
+		change(sim, 2, "Inés   /   A patrol is heading for the tower. Hold them off.")
+		var origin := Vector2i(airport.pos.move_toward(sim.players[1].home, 22))
+		pressure(sim, origin, airport.pos, 3)
+		var cell: Vector2i = sim.field.near(origin + Vector2i(3, 1))
+		if cell.x >= 0:
+			var engineer: E = sim.add("engineer", 1, cell)
+			sim.order(engineer, "capture", airport.cell(), airport.id)
+	held += 1
+	goal("Hold for %ds" % ceili((60 * HZ - held) / float(HZ)), "Protect the control tower.", {"Airport": airport.pos})
+	if held >= 60 * HZ:
+		sim.winner = 0
 
 
 func customs(sim) -> void:

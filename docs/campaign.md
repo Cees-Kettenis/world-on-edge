@@ -13,8 +13,9 @@ In a mission, the top-left panel tracks the current order and remaining time. Cl
 | Last sailing | United Kingdom | 8 min | The first site your engineer opens sets the exit. The depot restores a short crossing. The airport gives you a different return destination. Bring the rescue carrier within five cells of both crew members, wait for boarding and return with both aboard. |
 | The red seal | United States | 8 min | Capture the oil pump, garrison the warehouse and hold both for a full minute. |
 | Waterline | Mexico | 10 min | Send your three engineers to the pump, substation and hospital. Protect all three for 90 seconds. Losing a site resets the hold timer. |
+| Cut the line | Mexico | 7 min | Sabotage the enemy bridge depot, capture the airport and defend it for 60 seconds. A patrol brings an engineer to retake it. |
 
-Keep the MCV or deployed HQ alive. Losing essential cargo, crew or a required warehouse ends the mission. Destroying the opposing HQ cannot complete an order. Missions use scripted responses and fixed starting forces, with normal skirmish construction, controls and country abilities. In the last two missions, holding the sites starts the opposing waves.
+Keep the MCV or deployed HQ alive. Losing essential cargo, crew or a required warehouse ends the mission. Destroying the opposing HQ cannot complete an order. Missions use scripted responses and fixed starting forces, with normal skirmish construction, controls and country abilities. In missions four and five, holding the sites starts the opposing waves.
 
 Completing a mission unlocks the next one. Progress lives in `user://double-sold.cfg`, separate from skirmish settings. Replaying an earlier mission preserves later unlocks. A restart begins the current mission again. The save records completed missions only.
 
@@ -25,4 +26,4 @@ Completing a mission unlocks the next one. Progress lives in `user://double-sold
 - `game/campaign/objectives.gd` replaces the skirmish victory rules for these matches. It evaluates site ownership, proximity, passengers and timers on simulation ticks.
 - `game/campaign/battle.gd` extends the skirmish screen with the objective panel, radio captions and debrief.
 
-Run `godot --headless --script tests/campaign.gd` from the project root. The test drives all five missions through the simulation, including both evacuation routes, and checks failure conditions and progression against a disposable profile.
+Run `godot --headless --script tests/campaign.gd` from the project root. The test drives all six missions through the simulation, including both evacuation routes, and checks failure conditions and progression against a disposable profile.

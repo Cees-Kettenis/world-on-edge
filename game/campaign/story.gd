@@ -6,7 +6,8 @@ const ROUTES := [
 	["warehouse", "depot"],
 	["depot", "airport"],
 	["pump", "warehouse"],
-	["pump", "substation", "hospital"]
+	["pump", "substation", "hospital"],
+	["depot", "airport"]
 ]
 const MISSIONS := [
 	{
@@ -113,6 +114,27 @@ const MISSIONS := [
 		],
 		"ending":
 		"Water reaches the hill district at dusk. Two crews on opposite sides of a river read the same pressure gauge, and this time the numbers agree."
+	},
+	{
+		"name": "Cut the line",
+		"place": "Las Dos Aguas",
+		"time": "19:15",
+		"map": 3,
+		"player": 6,
+		"enemy": 0,
+		"swap": true,
+		"minutes": 7,
+		"speaker": "Inés Luna   /   Dispatch",
+		"report":
+		"A convoy is coming to seize the pumps. The drivers have the same forged orders. Drop the shortcut, then get the original paperwork out by air.",
+		"brief":
+		[
+			"Send an engineer to the enemy bridge depot.",
+			"Keep the engineer safe for four seconds.",
+			"Capture the airport and hold it for a minute."
+		],
+		"ending":
+		"The control tower reads the original order over the convoy channel. One by one the drivers turn back."
 	}
 ]
 

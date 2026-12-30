@@ -13,37 +13,84 @@ concurrency:
   group: desktop-release-${{ github.ref }}
 
 jobs:
+  template:
+    strategy:
+      matrix:
+        platform: [linux, windows, macos]
+    runs-on: ${{ matrix.platform == 'macos' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        id: engine
+        with:
+          path: build/templates
+          key: godot-${{ matrix.platform }}-${{ hashFiles('tools/build-template.sh') }}
+
+      - name: Install Linux build dependencies
+        if: steps.engine.outputs.cache-hit != 'true' && matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang pkg-config libx11-dev libxcursor-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libgl-dev libwayland-dev \
+            libxkbcommon-dev libasound2-dev libpulse-dev libfontconfig-dev libdbus-1-dev libudev-dev
+
+      - name: Compile compact release template
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/scons"
+          source "$RUNNER_TEMP/scons/bin/activate"
+          python -m pip install scons==4.11.1
+          bash tools/build-template.sh "${{ matrix.platform }}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: engine-${{ matrix.platform }}
+          path: build/templates/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
   build:
+    needs: template
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       GODOT_VERSION: '4.7.2'
       GODOT_EDITOR_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
-      GODOT_TEMPLATES_SHA256: f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install Godot and desktop export templates
+      - name: Install audio and cross-compilation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg g++ llvm-18 python3-venv
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: engine-*
+          merge-multiple: true
+          path: build/templates
+
+      - name: Install Godot editor
         shell: bash
         run: |
+          chmod +x "build/templates/$GODOT_VERSION.stable/linux_release.x86_64"
           tools="$RUNNER_TEMP/godot"
-          templates="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/$GODOT_VERSION.stable"
-          mkdir -p "$tools" "$templates"
+          mkdir -p "$tools"
           cd "$tools"
           release="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION-stable"
           editor="Godot_v$GODOT_VERSION-stable_linux.x86_64"
           curl --fail --silent --show-error --location --retry 4 "$release/$editor.zip" -o godot.zip
-          curl --fail --silent --show-error --location --retry 4 \
-            "$release/Godot_v$GODOT_VERSION-stable_export_templates.tpz" -o templates.tpz
-          printf '%s  %s\n' "$GODOT_EDITOR_SHA256" godot.zip "$GODOT_TEMPLATES_SHA256" templates.tpz | sha256sum -c -
+          printf '%s  %s\n' "$GODOT_EDITOR_SHA256" godot.zip | sha256sum -c -
           unzip -qj godot.zip "$editor"
           mv "$editor" godot
           chmod +x godot
-          unzip -qj templates.tpz templates/linux_release.x86_64 \
-            templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe \
-            templates/macos.zip -d "$templates"
           echo "$tools" >> "$GITHUB_PATH"
 
       - name: Build and test desktop packages

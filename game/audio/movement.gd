@@ -57,7 +57,9 @@ func sample(world, area: Rect2, selected: Array, mixer) -> void:
 			continue
 		if u.previous == u.pos or u.aboard or not world.can_see(u):
 			continue
-		if u.kind in C.VEHICLES and u.ground_speed == 0:
+		if u.vehicle and u.ground_speed == 0:
+			continue
+		if u.infantry and close_up == 0:
 			continue
 		var point: Vector2 = world.project(u.pos, u.altitude)
 		if not area.has_point(point):
@@ -66,7 +68,7 @@ func sample(world, area: Rect2, selected: Array, mixer) -> void:
 		var level := (1. - .62 * distance) * clampf(world.zoom, .5, 1.3)
 		if u.id in selected:
 			level *= 1.45
-		if C.is_infantry(u.kind):
+		if u.infantry:
 			if close_up > 0 and level > walker_level:
 				walker = u
 				walker_level = level

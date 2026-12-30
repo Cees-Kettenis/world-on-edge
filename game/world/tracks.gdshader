@@ -5,8 +5,15 @@ uniform int region;
 varying float opacity;
 varying float phase;
 void vertex(){
-	opacity = 1. - smoothstep(2., 10., clock - INSTANCE_CUSTOM.x);
-	phase = INSTANCE_CUSTOM.y;
+	vec2 delta = INSTANCE_CUSTOM.xy;
+	vec2 forward = normalize(delta);
+	vec2 right = vec2(forward.y, -forward.x);
+	// The otherwise unused translation height holds track width.
+	float width = MODEL_MATRIX[3].y;
+	VERTEX.xz = right * (width * VERTEX.x) + delta * .5 + (delta + forward * .02) * VERTEX.z;
+	VERTEX.y = .016 - width;
+	opacity = 1. - smoothstep(2., 10., clock - INSTANCE_CUSTOM.z);
+	phase = INSTANCE_CUSTOM.w;
 }
 void fragment(){
 	float tread = abs(abs(UV.x - .5) - .315);

@@ -54,6 +54,14 @@ func miniature(kind: String, variant := 0) -> Mesh:
 						Basis(Vector3.BACK, i * PI / 5.)
 					)
 				box(Vector3(0, 1.54, 0), Vector3(.35, .13, .37), ink)
+		"gunboat":
+			box(Vector3(0, .13, 0), Vector3(1.18, .34, 2.74), ink)
+			box(Vector3(0, .35, 0), Vector3(1.12, .18, 2.65), cab)
+			box(Vector3(0, .6, -.45), Vector3(.84, .42, 1.05), ink)
+			box(Vector3(0, .85, -.45), Vector3(.9, .12, 1.09), gold)
+			box(Vector3(0, 1.15, -.75), Vector3(.06, .64, .06), ink)
+			box(Vector3(0, .58, .68), Vector3(.62, .33, .6), ink)
+			box(Vector3(0, .61, 1.18), Vector3(.12, .12, .84), ink)
 		"boat":
 			box(Vector3(0, .13, 0), Vector3(1.21, .32, 3.16), ink)
 			box(Vector3(0, .36, 0), Vector3(1.13, .16, 3.07), red)

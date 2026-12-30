@@ -127,7 +127,7 @@ Damaged power plants generate proportionally less power. Under a deficit, halve 
 
 ### What the miner does
 
-1. Placing a paid refinery dispatches one miner to the nearest reachable ore field. A captured refinery or China's free modular drop-off grants no miner. Miners consider all deposits on the map, including unexplored areas. The fog clears only as they travel. Right-click a deposit to give it priority while it has ore and remains reachable. After a move or rally order, miners resume work from their new position. Stop or Guard keeps them in place.
+1. Placing a paid refinery dispatches one miner to the nearest reachable ore field. A captured refinery or China's free modular drop-off grants no miner. Miners consider all deposits on the map, including unexplored areas. The fog clears only as they travel. Click a deposit with the order button to give it priority while it has ore and remains reachable. After a move or rally order, miners resume work from their new position. Stop or Guard keeps them in place.
 2. Show a fill bar and visible cargo. At capacity return to the nearest reachable friendly refinery, unload and resume harvesting. Right-click a refinery to unload early for a proportional payout. The HQ cannot accept ore.
 3. Award 400 credits per full home load or 800 for rich ore. Loading takes two seconds on regular ore and four seconds on rich ore. A partial delivery consumes only the ore carried. Clear the cargo exactly once. If the last refinery disappears, hold the load and notify the player. Resume when a refinery becomes available.
 4. Aim for a six to nine second round trip with a nearby refinery. The home field starts with four loads and replenishes one every four seconds up to that limit. Each rich patch holds eight loads. If the field runs out or the route closes, switch to the shortest reachable route. When no route is available, alert the player once and retry every two seconds or as soon as the terrain opens.
@@ -175,7 +175,7 @@ The first balance check compares an engineer's 250-credit cost to 25 seconds of 
 
 ## Match rules
 
-Choose 5,000, 7,000, 10,000 or 15,000 starting credits. **Patrol** adds two infantry and a scout to the MCV. **Convoy** adds a guard, infantry, pathfinder, engineer, scout and armoured vehicle. Optional supply crates appear in mirrored pairs and award 200–500 credits when collected by a ground unit. Repacking the HQ with **D** preserves its health percentage.
+Choose 5,000, 7,000, 10,000 or 15,000 starting credits. **Patrol** adds two infantry and a scout to the MCV. **Convoy** adds a guard, infantry, pathfinder, engineer, scout and armoured vehicle. Optional supply crates appear in mirrored pairs. The opening pair gives 200 to 500 credits. Later pairs can also promote the collecting unit, reinforce it with a scout or repair friendly mobile units within six cells. An unusable reward pays 300 credits instead. Repacking the HQ with **D** preserves its health percentage.
 
 **HQ** ends on the loss of the HQ or construction vehicle. **Buildings** requires the loss of all base structures and any construction vehicle. **Elimination** also counts remaining troops, including passengers and garrisons. Walls and public sites are exempt. In the latter two modes, the minimap marks remaining objectives once the opposing command asset is gone.
 
